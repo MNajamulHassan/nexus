@@ -37,7 +37,8 @@ class _CreateGameScreenState extends ConsumerState<CreateGameScreen> {
   );
 
   GameMode _mode = GameMode.hideAndSeek;
-  bool _tauntsEnabled = GameConfig.defaultTauntsEnabled;
+  // Taunts are not built yet, so there is no toggle for this.
+  final bool _tauntsEnabled = GameConfig.defaultTauntsEnabled;
   MapEditorResult? _mapResult;
   String? _status;
   bool _creating = false;
@@ -53,7 +54,10 @@ class _CreateGameScreenState extends ConsumerState<CreateGameScreen> {
   }
 
   Future<void> _selectPlayArea() async {
-    final result = await context.push<MapEditorResult>('/map-editor');
+    final result = await context.push<MapEditorResult>(
+      '/map-editor',
+      extra: _mapResult,
+    );
     if (!mounted) {
       return;
     }
@@ -173,7 +177,7 @@ class _CreateGameScreenState extends ConsumerState<CreateGameScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Create Game')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+        padding: NexusTheme.pagePadding,
         children: [
           GameSettingsForm(
             mode: _mode,
@@ -183,8 +187,6 @@ class _CreateGameScreenState extends ConsumerState<CreateGameScreen> {
             catchRadiusController: _catchRadius,
             revealIntervalController: _revealInterval,
             revealDurationController: _revealDuration,
-            tauntsEnabled: _tauntsEnabled,
-            onTauntsChanged: (value) => setState(() => _tauntsEnabled = value),
           ),
           const SizedBox(height: 20),
           const SectionHeader('Play area', icon: Icons.map_outlined),
@@ -204,9 +206,8 @@ class _CreateGameScreenState extends ConsumerState<CreateGameScreen> {
               padding: const EdgeInsets.only(top: 12),
               child: Text(
                 _status ?? '',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: Theme.of(context).colorScheme.error,
-                ),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: Theme.of(context).colorScheme.error),
               ),
             ),
             secondChild: const SizedBox(width: double.infinity),
@@ -221,7 +222,9 @@ class _CreateGameScreenState extends ConsumerState<CreateGameScreen> {
               children: [
                 Icon(Icons.rocket_launch_outlined, size: 20),
                 SizedBox(width: 8),
-                Text('Create lobby'),
+                Flexible(
+                  child: Text('Create lobby', overflow: TextOverflow.ellipsis),
+                ),
               ],
             ),
           ),
@@ -256,16 +259,17 @@ class _PlayAreaSummary extends StatelessWidget {
               children: [
                 Text(
                   selected ? 'Play area selected' : 'No play area yet',
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    color: color,
-                  ),
+                  style: Theme.of(context).textTheme.titleSmall
+                      ?.copyWith(color: color),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   'Playable vertices: ${result?.playable.polygon.vertices.length ?? 0}',
                 ),
                 const SizedBox(height: 2),
-                Text('Restricted zones: ${result?.restrictedZones.length ?? 0}'),
+                Text(
+                  'Restricted zones: ${result?.restrictedZones.length ?? 0}',
+                ),
               ],
             ),
           ),
