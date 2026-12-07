@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../app/theme.dart';
 import '../../core/auth/identity_providers.dart';
@@ -15,6 +16,8 @@ import '../../core/widgets/app_busy_button.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_error_state.dart';
 import '../../models/game.dart';
+import '../../models/game_config.dart';
+import '../game_create/game_settings_form.dart';
 import 'edit_settings_sheet.dart';
 
 class LobbyScreen extends ConsumerStatefulWidget {
@@ -70,42 +73,77 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
       }
     });
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Lobby'),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh',
-            onPressed: () => ref
+    final isHost =
+        userId != null && lobby.value?.snapshot.game.hostId == userId;
+    // Back must not silently close the app: host is asked to cancel, a
+    // player to leave.
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !_busy) {
+          isHost ? _confirmCancel() : _confirmLeave();
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Lobby'),
+          actions: [
+            IconButton(
+              tooltip: 'Refresh',
+              onPressed: () => ref
+                  .read(lobbyControllerProvider(widget.gameId).notifier)
+                  .refresh(),
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
+        ),
+        body: lobby.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (error, _) => AppErrorState(
+            message: error.toString(),
+            onRetry: () => ref
                 .read(lobbyControllerProvider(widget.gameId).notifier)
                 .refresh(),
-            icon: const Icon(Icons.refresh),
+          ),
+          data: (view) {
+            final isHost =
+                userId != null && view.snapshot.game.hostId == userId;
+            return _LobbyBody(
+              view: view,
+              isHost: isHost,
+              busy: _busy,
+              onLeave: _busy ? null : () => _leave(),
+              onCancel: _busy ? null : () => _confirmCancel(),
+              onStart: _busy ? null : () => _start(),
+              onEditSettings: _busy ? null : () => _openEditSettings(view),
+              onKick: _busy ? null : (player) => _confirmKick(player),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmLeave() async {
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Leave lobby?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Stay'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Leave'),
           ),
         ],
       ),
-      body: lobby.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => AppErrorState(
-          message: error.toString(),
-          onRetry: () => ref
-              .read(lobbyControllerProvider(widget.gameId).notifier)
-              .refresh(),
-        ),
-        data: (view) {
-          final isHost = userId != null && view.snapshot.game.hostId == userId;
-          return _LobbyBody(
-            view: view,
-            isHost: isHost,
-            busy: _busy,
-            onLeave: _busy ? null : () => _leave(),
-            onCancel: _busy ? null : () => _confirmCancel(),
-            onStart: _busy ? null : () => _start(),
-            onEditSettings: _busy ? null : () => _openEditSettings(view),
-            onKick: _busy ? null : (player) => _confirmKick(player),
-          );
-        },
-      ),
     );
+    if (leave == true && mounted) {
+      await _leave();
+    }
   }
 
   Future<void> _showCancelledOrKickedNotice() async {
@@ -364,7 +402,7 @@ class _LobbyBody extends StatelessWidget {
     ].join('|');
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+      padding: NexusTheme.pagePadding,
       children: [
         _RealtimeBanner(status: view.realtime),
         const SizedBox(height: 16),
@@ -410,9 +448,8 @@ class _LobbyBody extends StatelessWidget {
                         tooltip: 'Show QR code',
                         onPressed: () => showDialog<void>(
                           context: context,
-                          builder: (context) => _JoinQrDialog(
-                            joinCode: game.joinCode,
-                          ),
+                          builder: (context) =>
+                              _JoinQrDialog(joinCode: game.joinCode),
                         ),
                         icon: const Icon(Icons.qr_code_2),
                       ),
@@ -438,6 +475,15 @@ class _LobbyBody extends StatelessWidget {
                         game.modeLabel,
                         style: Theme.of(context).textTheme.titleSmall,
                       ),
+                      const SizedBox(height: 2),
+                      Text(
+                        game.mode == GameMode.infected
+                            ? 'Caught hiders join the seekers'
+                            : 'Hiders vs seeker',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                     ],
                   ),
                 ),
@@ -445,35 +491,53 @@ class _LobbyBody extends StatelessWidget {
             ],
           ),
         ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: () => SharePlus.instance.share(
+            ShareParams(
+              subject: 'Join my Manhunt game',
+              text:
+                  'Join my Manhunt game! Open the app, tap Join Game and '
+                  'enter code ${game.joinCode}.',
+            ),
+          ),
+          icon: const Icon(Icons.share_outlined),
+          label: const Text('Invite players'),
+        ),
         const SizedBox(height: 24),
         _SettingsSummaryCard(
           fingerprint: settingsFingerprint,
           children: [
             _SummaryRow(label: 'Host', value: snapshot.hostName),
-            _SummaryRow(label: 'Status', value: game.status),
             _SummaryRow(
-              label: 'Match duration',
-              value: '${game.matchDurationSeconds}s',
+              label: 'Status',
+              value: switch (game.status) {
+                'LOBBY' => 'Waiting for players',
+                'STARTING' => 'Starting…',
+                'HIDING_PHASE' => 'Hiding',
+                'ACTIVE' => 'Hunt in progress',
+                'FINISHED' || 'CLOSED' => 'Finished',
+                _ => game.status,
+              },
             ),
             _SummaryRow(
-              label: 'Hiding duration',
-              value: '${game.hidingDurationSeconds}s',
+              label: 'Match duration',
+              value: formatSeconds(game.matchDurationSeconds),
+            ),
+            _SummaryRow(
+              label: 'Hiding time',
+              value: formatSeconds(game.hidingDurationSeconds),
             ),
             _SummaryRow(
               label: 'Catch radius',
-              value: '${game.catchRadiusMeters}m',
+              value:
+                  '${game.catchRadiusMeters % 1 == 0 ? game.catchRadiusMeters.toInt() : game.catchRadiusMeters} m',
             ),
             _SummaryRow(
-              label: 'Reveal interval',
-              value: '${game.revealIntervalSeconds}s',
-            ),
-            _SummaryRow(
-              label: 'Reveal duration',
-              value: '${game.revealDurationSeconds}s',
-            ),
-            _SummaryRow(
-              label: 'Taunts',
-              value: game.tauntsEnabled ? 'Enabled' : 'Disabled',
+              label: 'Reveals',
+              value:
+                  '${formatSeconds(game.revealDurationSeconds)} every '
+                  '${formatSeconds(game.revealIntervalSeconds)}',
             ),
             _SummaryRow(
               label: 'Seeker',
@@ -544,10 +608,14 @@ class _LobbyBody extends StatelessWidget {
                         children: [
                           _StatusDot(status: player.player.status),
                           const SizedBox(width: 6),
-                          Text(
-                            player.player.status,
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
+                          Text(switch (player.player.status) {
+                            'JOINED' => 'In lobby',
+                            'READY' => 'Ready',
+                            'ACTIVE' => 'Playing',
+                            'ELIMINATED' => 'Caught',
+                            'DISCONNECTED' => 'Disconnected',
+                            final other => other,
+                          }, style: Theme.of(context).textTheme.bodySmall),
                         ],
                       ),
                     ],
@@ -685,9 +753,11 @@ class _RealtimeBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final (label, color) = switch (status) {
       LobbyRealtimeStatus.connected => ('Connected', NexusTheme.success),
-      LobbyRealtimeStatus.connecting => ('Connecting…', NexusTheme.warning),
-      LobbyRealtimeStatus.reconnecting => ('Reconnecting', NexusTheme.warning),
-      LobbyRealtimeStatus.error => ('Error', NexusTheme.danger),
+      // The 4s poll keeps the lobby correct without realtime, so a dropped
+      // socket is not an error the player needs to see.
+      LobbyRealtimeStatus.connecting ||
+      LobbyRealtimeStatus.reconnecting ||
+      LobbyRealtimeStatus.error => ('Auto-refreshing', NexusTheme.dimText),
     };
 
     // Dimmed while not fully connected, full opacity once it is — reuses

@@ -87,15 +87,15 @@ class LobbyController extends AsyncNotifier<LobbyView> {
       if (_disposed || epoch != _reloadEpoch) {
         return;
       }
-      state = AsyncData(
-        LobbyView(snapshot: snapshot, realtime: _realtime),
-      );
+      state = AsyncData(LobbyView(snapshot: snapshot, realtime: _realtime));
     } on LobbyException catch (error) {
       if (error.kind == LobbyErrorKind.cancel) {
         _markCancelled();
         return;
       }
-      if (_disposed) {
+      // A failed poll keeps the last good lobby on screen; the 4s poll
+      // retries. Only the very first load surfaces the error.
+      if (_disposed || state.hasValue) {
         return;
       }
       state = AsyncError(error, StackTrace.current);
