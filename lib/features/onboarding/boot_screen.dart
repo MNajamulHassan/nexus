@@ -20,10 +20,14 @@ class BootScreen extends ConsumerWidget {
             data: (_) => _BootBrand(),
             loading: () => _BootBrand(),
             error: (error, _) => AppErrorState(
-              icon: Icons.wifi_off,
+              icon:
+                  error is IdentityException &&
+                      error.kind == IdentityErrorKind.network
+                  ? Icons.wifi_off
+                  : Icons.error_outline,
               message: error is IdentityException
                   ? error.message
-                  : 'Could not start Nexus. $error',
+                  : 'Could not start Manhunt. $error',
               onRetry: () {
                 ref.read(playerIdentityProvider.notifier).retry();
               },
@@ -45,9 +49,8 @@ class _BootBrand extends StatelessWidget {
       children: [
         Text(
           NexusTheme.appName,
-          style: Theme.of(context).textTheme.displaySmall?.copyWith(
-            color: NexusTheme.accent,
-          ),
+          style: Theme.of(context).textTheme.displaySmall
+              ?.copyWith(color: NexusTheme.accent),
         ),
         const SizedBox(height: 32),
         const CircularProgressIndicator(),
