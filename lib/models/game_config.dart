@@ -28,6 +28,17 @@ class GameConfig {
   static const minCatchRadiusMeters = 5.0;
   static const maxCatchRadiusMeters = 100.0;
 
+  // Mirrors the games_settings_bounds CHECK constraint
+  // (supabase/migrations/20261210000000_finalize_mvp_hardening.sql).
+  static const minHidingSeconds = 10;
+  static const maxHidingSeconds = 60 * 60;
+  static const minMatchSeconds = 60;
+  static const maxMatchSeconds = 4 * 60 * 60;
+  static const minRevealIntervalSeconds = 30;
+  static const maxRevealIntervalSeconds = 60 * 60;
+  static const minRevealDurationSeconds = 5;
+  static const maxRevealDurationSeconds = 10 * 60;
+
   final GameMode mode;
   final int matchDurationSeconds;
   final int hidingDurationSeconds;
@@ -124,17 +135,21 @@ class GameConfig {
       return 'Choose Hide & Seek or Infected.';
     }
 
-    final timingError = _positiveTiming(
+    final timingError = _boundedTiming(
       matchDurationSeconds,
       'Match duration',
+      minMatchSeconds,
+      maxMatchSeconds,
     );
     if (timingError != null) {
       return timingError;
     }
 
-    final hidingError = _positiveTiming(
+    final hidingError = _boundedTiming(
       hidingDurationSeconds,
       'Hiding duration',
+      minHidingSeconds,
+      maxHidingSeconds,
     );
     if (hidingError != null) {
       return hidingError;
@@ -152,15 +167,43 @@ class GameConfig {
           '${maxCatchRadiusMeters.toStringAsFixed(0)} meters.';
     }
 
-    final revealIntervalError = _positiveTiming(
+    final revealIntervalError = _boundedTiming(
       revealIntervalSeconds,
       'Reveal interval',
+      minRevealIntervalSeconds,
+      maxRevealIntervalSeconds,
     );
     if (revealIntervalError != null) {
       return revealIntervalError;
     }
 
-    return _positiveTiming(revealDurationSeconds, 'Reveal duration');
+    final revealDurationError = _boundedTiming(
+      revealDurationSeconds,
+      'Reveal duration',
+      minRevealDurationSeconds,
+      maxRevealDurationSeconds,
+    );
+    if (revealDurationError != null) {
+      return revealDurationError;
+    }
+
+    // Both non-null here: _boundedTiming rejects null.
+    if (revealDurationSeconds! >= revealIntervalSeconds!) {
+      return 'Reveal duration must be shorter than the reveal interval, '
+          'otherwise hiders are revealed the whole match.';
+    }
+    return null;
+  }
+
+  static String? _boundedTiming(int? seconds, String label, int min, int max) {
+    final positive = _positiveTiming(seconds, label);
+    if (positive != null) {
+      return positive;
+    }
+    if (seconds! < min || seconds > max) {
+      return '$label must be between $min and $max seconds.';
+    }
+    return null;
   }
 
   static String? _positiveTiming(int? seconds, String label) {
