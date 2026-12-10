@@ -1,10 +1,11 @@
 # Current State
 
-Last updated: 2026-10-21
+Last updated: 2026-12-10
 
 This is a live snapshot of what actually exists in the repo, not the plan.
 For the original plan, see [`PROJECT_BLUEPRINT.md`](PROJECT_BLUEPRINT.md).
-For what's left, see [`TARGET_STATE.md`](TARGET_STATE.md).
+For what's left, see [`TARGET_STATE.md`](TARGET_STATE.md). Priorities come
+from the team doc **MANHUNT — Team Onboarding & Roadmap** (Nov 1, 2026).
 
 Everything below is marked **VERIFIED** (read directly from the current code
 on `development`) or **unverified** (stated by the project owner, or not
@@ -14,12 +15,41 @@ session).
 
 ## One-line summary
 
-MANHUNT (working title Nexus/Hideout) is a GPS multiplayer hide-and-seek
+MANHUNT (previously called NEXUS) is a GPS multiplayer hide-and-seek
 game against a live Supabase backend, with two modes — Hide & Seek and
 Infected — both implemented server-side and client-side. **VERIFIED**: no
 migration has ever been applied to a database from within any session that
 produced this repo's history; **unverified**: whether the project owner has
 applied them manually outside that history (see the migrations table below).
+
+## Where this stands against the roadmap
+
+The team is in **Phase 0 (setup and audit)**, heading for **Phase 1 (UI
+overhaul and pinging rebuild)**. See TARGET_STATE for the phases and gates.
+
+Decided in the onboarding doc, and how the code matches:
+
+- **Name: MANHUNT (was NEXUS).** The in-app name is MANHUNT
+  (`NexusTheme.appName`). The Flutter package, project folder, README and
+  `NexusTheme` class are still called `nexus`. **VERIFIED**
+- **Match screen target: dark navy tactical HUD map** (reference image 1).
+  The match screen already uses a navy/cyan HUD with glass cards; whether
+  it matches image 1 hasn't been checked. **unverified**
+- **Fonts on trial: Rajdhani and Exo 2.** Both are bundled and wired into
+  the theme (see UI theme below). **VERIFIED**
+
+Needs work, per the onboarding doc:
+
+- **UI / HCI:** everything outside the match screen needs a full
+  overhaul. Flows are confusing and screens don't share a design system.
+- **Pinging:** rebuild with reliable timing, clear seeker feedback and the
+  server as the source of truth. Today's pings are the reveal windows
+  described under Hide & Seek below.
+- **Catching:** GPS alone is unreliable at short range, which is why a
+  Bluetooth catch is planned (Phase 3).
+
+None of the new hider features (task zones, early win, red zones, taunts
+with reveals, group mode) exist in code yet. **VERIFIED**
 
 ## Implemented (VERIFIED in code)
 
