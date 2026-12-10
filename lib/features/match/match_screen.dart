@@ -58,6 +58,13 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
   Timer? _heartbeatTimer;
   StreamSubscription<LocationResult>? _locationSub;
   bool _navigatedAway = false;
+  bool _tickInFlight = false;
+  bool _endingMatch = false;
+
+  /// A heartbeat never re-sends a fix older than this. Past it the GPS has
+  /// genuinely gone quiet, and the server must see the player as stale
+  /// rather than at a frozen "fresh-looking" position.
+  static const _maxHeartbeatFixAge = Duration(seconds: 20);
   bool _showIntro = true;
   bool _showLegend = true;
   String? _catchBanner;
@@ -182,9 +189,21 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
   }
 
   Future<void> _tick() async {
-    if (!mounted || _navigatedAway) {
+    // Timer.periodic does not wait for the previous async tick. On a slow
+    // network overlapping ticks would apply responses out of order (an old
+    // snapshot overwriting a newer one), so only one tick runs at a time.
+    if (!mounted || _navigatedAway || _tickInFlight) {
       return;
     }
+    _tickInFlight = true;
+    try {
+      await _tickBody();
+    } finally {
+      _tickInFlight = false;
+    }
+  }
+
+  Future<void> _tickBody() async {
     final repo = ref.read(gameRepositoryProvider);
     GameRecord game;
     List<GamePlayerRecord> players;
@@ -322,6 +341,48 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     unawaited(_tick());
   }
 
+  bool get _isHost {
+    final userId = _userId;
+    return userId != null && _game?.hostId == userId;
+  }
+
+  Future<void> _confirmEndMatch() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('End match?'),
+        content: const Text(
+          'This ends the match for every player right now and shows results.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Keep playing'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('End match'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted || _endingMatch) {
+      return;
+    }
+    setState(() => _endingMatch = true);
+    try {
+      await ref.read(gameRepositoryProvider).endGame(widget.gameId);
+      _goToResults();
+    } on LobbyException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _endingMatch = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.message)));
+    }
+  }
+
   void _showCatchBanner(String message) {
     _catchBannerTimer?.cancel();
     setState(() => _catchBanner = message);
@@ -373,9 +434,16 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
           final point = PolygonService.toPoint(
             GeoPoint(longitude: location.longitude, latitude: location.latitude),
           );
+          final accuracy = location.accuracyMeters;
           setState(() {
             _myLocation = location;
-            _locationNotice = null;
+            // Fixes worse than 100m are dropped server-side; tell the player
+            // instead of silently never being tracked.
+            _locationNotice = accuracy == null || accuracy > 100
+                ? 'GPS signal too weak '
+                      '(${accuracy?.toStringAsFixed(0) ?? '?'}m). '
+                      'Move to open sky — you are not being tracked.'
+                : null;
             _initialCenter ??= point;
           });
           unawaited(_showSelfMarker(location));
@@ -408,6 +476,14 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
         DateTime.now().difference(lastReal) < const Duration(seconds: 4)) {
       return;
     }
+    if (lastReal == null ||
+        DateTime.now().difference(lastReal) > _maxHeartbeatFixAge) {
+      // GPS has gone quiet; never pass a stale position off as fresh.
+      if (mounted) {
+        setState(() => _locationNotice = 'Waiting for a fresh GPS fix…');
+      }
+      return;
+    }
     // client_timestamp is display-only, so refreshing it here keeps the
     // marker-age debug readout meaningful instead of showing a timestamp
     // that's minutes stale while the heartbeat keeps the server row fresh.
@@ -425,6 +501,13 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
   }
 
   Future<void> _reportLocation(AppLocation location) async {
+    final me = _myPlayer;
+    final status = _game?.status;
+    if (me?.isEliminated == true ||
+        (status != 'HIDING_PHASE' && status != 'ACTIVE')) {
+      // Eliminated players and finished matches are no longer tracked.
+      return;
+    }
     try {
       await ref
           .read(gameRepositoryProvider)
@@ -1160,10 +1243,23 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
         Positioned(
           left: 16,
           bottom: insets.bottom + 16,
-          child: _GlassSquareButton(
-            icon: Icons.navigation_outlined,
-            tooltip: 'Reset north',
-            onPressed: _resetNorth,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_isHost) ...[
+                _GlassSquareButton(
+                  icon: Icons.stop_circle_outlined,
+                  tooltip: 'End match',
+                  onPressed: _endingMatch ? null : _confirmEndMatch,
+                ),
+                const SizedBox(height: 10),
+              ],
+              _GlassSquareButton(
+                icon: Icons.navigation_outlined,
+                tooltip: 'Reset north',
+                onPressed: _resetNorth,
+              ),
+            ],
           ),
         ),
         Positioned(
@@ -1758,7 +1854,7 @@ class _GlassSquareButton extends StatelessWidget {
 
   final IconData icon;
   final String tooltip;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
