@@ -1,6 +1,15 @@
 # Current State
 
-Last updated: 2026-10-21
+Last updated: 2026-10-21 (finalization addendum 2026-12-10 below)
+
+> **2026-12-10 addendum (branch `Alrayyan`):** a QA audit fixed most items in
+> "Known limitations" below — catch distance is now radius + GPS-accuracy
+> buffer (no flat 100m), settings/name bounds are enforced in the DB,
+> disconnected players no longer block matches, host can end a match,
+> locations are deleted at match end, Android tracks with the screen off,
+> and QR join works. Still open: durable catch cooldown, ready flow, `DO NOT
+> ENTER` zones, compass heading. Details: [`QA audit`](../report/09_QA_AUDIT_REPORT.md),
+> requirement status: [`SRS`](../report/08_SRS.md).
 
 This is a live snapshot of what actually exists in the repo, not the plan.
 For the original plan, see [`PROJECT_BLUEPRINT.md`](PROJECT_BLUEPRINT.md).
@@ -81,6 +90,7 @@ applied them manually outside that history (see the migrations table below).
 | `20261021020000_lobby_management.sql` | `update_game_settings`, `kick_player`, manual seeker selection. | unverified |
 | `20261021030000_kick_is_remove_only.sql` | Makes kick remove-only (rejoin clears the kicked marker). | unverified |
 | `20261021040000_infected_mode.sql` | Server-side Infected mode logic. | unverified |
+| `20261210000000_finalize_mvp_hardening.sql` | DB-enforced settings/name bounds, accuracy-aware catch distance, disconnect handling, `end_game`, location purge at match end, stronger join codes. | **not yet applied** |
 
 "Live DB: unverified" means exactly that — whether any of these have been
 applied to the actual Supabase project cannot be determined by reading this

@@ -14,6 +14,7 @@ catches from GPS proximity. First game mode: Hide & Seek.
 - [`docs/PROJECT_BLUEPRINT.md`](docs/PROJECT_BLUEPRINT.md) — original product/technical spec
 - [`docs/CURRENT_STATE.md`](docs/CURRENT_STATE.md) — what's actually built, right now
 - [`docs/TARGET_STATE.md`](docs/TARGET_STATE.md) — demo checklist + near-term roadmap
+- [`report/`](report/README.md) — **start here**: full project documentation (overview, architecture, setup, game flow, database/API, codebase guide, current state, SRS, QA audit)
 
 ## Running
 
@@ -30,6 +31,8 @@ Release build for installing on demo devices:
 ```bash
 flutter build apk --release --dart-define-from-file=env/dev.json
 ```
+
+Tests: `flutter analyze && flutter test`.
 
 Database changes live in `supabase/migrations/*.sql`, applied in order via
 the Supabase SQL Editor (no linked Supabase CLI project in this repo yet).
