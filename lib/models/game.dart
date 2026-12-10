@@ -93,6 +93,7 @@ class GamePlayerRecord {
   bool get isSeeker => role == 'SEEKER';
   bool get isHider => role == 'HIDER';
   bool get isEliminated => status == 'ELIMINATED';
+  bool get isDisconnected => status == 'DISCONNECTED';
 
   factory GamePlayerRecord.fromRow(Map<String, dynamic> row) {
     return GamePlayerRecord(

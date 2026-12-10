@@ -172,7 +172,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
         const SizedBox(height: 8),
         _PlayerTile(
           name: _profiles[seeker.playerId]?.displayName ?? 'Player',
-          subtitle: seekerWon ? 'Caught everyone' : 'Ran out of time',
+          subtitle: seekerWon ? 'Caught everyone' : 'Hiders held out',
           icon: Icons.search,
         ),
         const SizedBox(height: 24),
@@ -189,6 +189,8 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
             name: _profiles[hider.playerId]?.displayName ?? 'Player',
             subtitle: hider.caughtAt != null
                 ? 'Caught after ${_formatDuration(_survivedSeconds(hider, activeAt, endedAt))}'
+                : hider.isDisconnected
+                ? 'Disconnected'
                 : 'Survived the whole match',
             icon: hider.caughtAt != null
                 ? Icons.flash_on
@@ -248,7 +250,9 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
           padding: const EdgeInsets.only(bottom: 8),
           child: _PlayerTile(
             name: _profiles[hider.playerId]?.displayName ?? 'Player',
-            subtitle: 'Survived the whole match',
+            subtitle: hider.isDisconnected
+                ? 'Disconnected'
+                : 'Survived the whole match',
             icon: Icons.verified_user,
           ),
         ),
