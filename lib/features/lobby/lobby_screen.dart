@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../app/theme.dart';
 import '../../core/auth/identity_providers.dart';
 import '../../core/game/game_providers.dart';
+import '../../core/game/join_code.dart';
 import '../../core/game/lobby_controller.dart';
 import '../../core/widgets/app_busy_button.dart';
 import '../../core/widgets/app_card.dart';
@@ -404,6 +406,16 @@ class _LobbyBody extends StatelessWidget {
                         },
                         icon: const Icon(Icons.copy_outlined),
                       ),
+                      IconButton(
+                        tooltip: 'Show QR code',
+                        onPressed: () => showDialog<void>(
+                          context: context,
+                          builder: (context) => _JoinQrDialog(
+                            joinCode: game.joinCode,
+                          ),
+                        ),
+                        icon: const Icon(Icons.qr_code_2),
+                      ),
                     ],
                   ),
                 ),
@@ -784,6 +796,48 @@ class _SummaryRow extends StatelessWidget {
             style: Theme.of(context).textTheme.bodyMedium
                 ?.copyWith(fontWeight: FontWeight.w600),
           ),
+        ),
+      ],
+    );
+  }
+}
+
+class _JoinQrDialog extends StatelessWidget {
+  const _JoinQrDialog({required this.joinCode});
+
+  final String joinCode;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Scan to join'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            color: Colors.white,
+            padding: const EdgeInsets.all(12),
+            child: QrImageView(
+              data: JoinQr.encode(joinCode),
+              size: 220,
+              backgroundColor: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            joinCode,
+            style: NexusTheme.readout.copyWith(
+              fontSize: 24,
+              letterSpacing: 4,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Close'),
         ),
       ],
     );

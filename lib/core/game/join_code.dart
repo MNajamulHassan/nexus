@@ -17,3 +17,25 @@ abstract final class JoinCode {
     return null;
   }
 }
+
+/// QR payload for a lobby. Prefixed so a random QR code (a URL, a Wi-Fi
+/// code) is never mistaken for a join code.
+abstract final class JoinQr {
+  static const prefix = 'manhunt:join:';
+
+  static String encode(String joinCode) => '$prefix${JoinCode.normalize(joinCode)}';
+
+  /// Returns the normalized join code, or null if [raw] is not a Manhunt
+  /// lobby QR.
+  static String? decode(String? raw) {
+    if (raw == null) {
+      return null;
+    }
+    final trimmed = raw.trim();
+    if (!trimmed.toLowerCase().startsWith(prefix)) {
+      return null;
+    }
+    final code = JoinCode.normalize(trimmed.substring(prefix.length));
+    return JoinCode.validate(code) == null ? code : null;
+  }
+}
