@@ -1,4 +1,4 @@
-# 🛰️ MANHUNT (Nexus): real-world GPS hide-and-seek
+# 🛰️ MANHUNT: real-world GPS hide-and-seek
 
 **Your neighbourhood is the map.** MANHUNT is a multiplayer game you play by physically moving. The host draws a play area on a satellite map, everyone joins with a code, and the match runs on a dark tactical HUD. The **server decides every catch** from GPS positions, so nobody can fake their location in the app.
 
@@ -13,6 +13,14 @@
   &nbsp;
   <img alt="Android" src="https://img.shields.io/badge/platform-Android-E6F1FF?style=for-the-badge&logo=android&logoColor=white&labelColor=07131F">
 </p>
+
+<p align="center"><a href="https://mnajamulhassan.github.io/portfolio/img/work/video/manhunt.mp4"><img src="docs/screenshots/trailer-poster.jpg" alt="MANHUNT trailer: real places, real hide and seek" width="720"></a><br><a href="https://mnajamulhassan.github.io/portfolio/img/work/video/manhunt.mp4"><b>▶ Watch the 20-second trailer</b></a></p>
+
+| Home | Create game | Join | Lobby |
+|---|---|---|---|
+| <img src="docs/screenshots/home.jpg" alt="Home screen with the MANHUNT wordmark, Create Game and Join Game"> | <img src="docs/screenshots/create.jpg" alt="Create Game: mode, timing, catch radius and reveal windows"> | <img src="docs/screenshots/join.jpg" alt="Join Game with a six-character code entered"> | <img src="docs/screenshots/lobby.jpg" alt="Lobby showing the join code, match settings and four players"> |
+
+<sub>Rendered from the app's own Flutter widgets at 390×844. Player names are placeholders.</sub>
 
 ## Why MANHUNT
 
