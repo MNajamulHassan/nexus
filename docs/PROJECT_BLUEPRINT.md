@@ -11,8 +11,13 @@
 
 > **This document is the original spec, not a live status tracker.** For what
 > is actually built right now, see [`CURRENT_STATE.md`](CURRENT_STATE.md).
-> For what's next (demo checklist + post-demo roadmap), see
-> [`TARGET_STATE.md`](TARGET_STATE.md).
+> For what's next, see [`TARGET_STATE.md`](TARGET_STATE.md).
+>
+> **Priorities have moved on.** The team doc *MANHUNT — Team Onboarding &
+> Roadmap* (Nov 1, 2026) sets the current direction: rebuild the UI and
+> pinging first, then add hider goals (task zones, early win, red zones,
+> taunts, Bluetooth catch, group mode). Where this blueprint and that doc
+> disagree, the onboarding doc wins.
 
 ---
 
