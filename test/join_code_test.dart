@@ -15,4 +15,14 @@ void main() {
     expect(JoinCode.validate('AB12CD'), isNull);
     expect(JoinCode.validate('  ab12cd '), isNull);
   });
+
+  test('QR payload round-trips and ignores foreign QR codes', () {
+    expect(JoinQr.encode('ab12cd'), 'manhunt:join:AB12CD');
+    expect(JoinQr.decode(JoinQr.encode('AB12CD')), 'AB12CD');
+    expect(JoinQr.decode('MANHUNT:JOIN:ab12cd'), 'AB12CD');
+    expect(JoinQr.decode('https://example.com'), isNull);
+    expect(JoinQr.decode('AB12CD'), isNull);
+    expect(JoinQr.decode('manhunt:join:TOOLONG1'), isNull);
+    expect(JoinQr.decode(null), isNull);
+  });
 }

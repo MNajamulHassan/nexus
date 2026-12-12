@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
 import 'location_models.dart';
@@ -137,13 +138,77 @@ class LocationService {
     }
 
     final precision = await _readPrecision();
+    if (precision == LocationPrecision.approximate) {
+      // Approximate location is ~km-grade: the server rejects every fix
+      // worse than 100m, so the player would silently never be tracked.
+      yield const LocationError(
+        kind: LocationErrorKind.approximateOnly,
+        message:
+            'Precise location is off. Allow "Precise" location for Manhunt '
+            'in app settings, otherwise you cannot be tracked or catch anyone.',
+      );
+    }
 
-    yield* Geolocator.getPositionStream(
-      locationSettings: const LocationSettings(
+    final stream = Geolocator.getPositionStream(
+      locationSettings: matchLocationSettings(defaultTargetPlatform),
+    );
+    yield* stream
+        .map<LocationResult>(
+          (position) => LocationFix(_toAppLocation(position, precision)),
+        )
+        // Errors (GPS switched off, permission revoked mid-match) become a
+        // LocationError value instead of an unhandled async error.
+        .transform(
+          StreamTransformer<LocationResult, LocationResult>.fromHandlers(
+            handleError: (error, stackTrace, sink) {
+              sink.add(_streamError(error));
+            },
+          ),
+        );
+  }
+
+  /// Match-time location settings. On Android a foreground service keeps
+  /// GPS running while the screen is off or the app is in a pocket, and a
+  /// fixed 3s interval (no distance filter) means a stationary player still
+  /// produces genuinely fresh fixes instead of relying on re-sent old ones.
+  static LocationSettings matchLocationSettings(TargetPlatform platform) {
+    if (platform == TargetPlatform.android) {
+      return AndroidSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 3,
-      ),
-    ).map((position) => LocationFix(_toAppLocation(position, precision)));
+        distanceFilter: 0,
+        intervalDuration: const Duration(seconds: 3),
+        foregroundNotificationConfig: const ForegroundNotificationConfig(
+          notificationTitle: 'Manhunt match in progress',
+          notificationText:
+              'Your location is shared with the match while it is running.',
+          enableWakeLock: true,
+        ),
+      );
+    }
+    return const LocationSettings(
+      accuracy: LocationAccuracy.high,
+      distanceFilter: 0,
+    );
+  }
+
+  LocationError _streamError(Object error) {
+    if (error is LocationServiceDisabledException) {
+      return const LocationError(
+        kind: LocationErrorKind.servicesDisabled,
+        message:
+            'Location services were turned off. Enable GPS to keep playing.',
+      );
+    }
+    if (error is PermissionDeniedException) {
+      return const LocationError(
+        kind: LocationErrorKind.permissionDenied,
+        message: 'Location permission was revoked. Allow it to keep playing.',
+      );
+    }
+    return LocationError(
+      kind: LocationErrorKind.unknown,
+      message: 'GPS error: $error',
+    );
   }
 
   Future<bool> openAppSettings() => permissions.openAppSettings();

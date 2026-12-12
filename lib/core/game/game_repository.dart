@@ -280,13 +280,12 @@ class GameRepository {
         )
         .onBroadcast(
           event: 'lobby_changed',
-          callback: (payload) {
-            if (_broadcastReason(payload) == 'cancelled') {
-              onGameDeleted();
-            } else {
-              onChange();
-            }
-          },
+          // Broadcast channels are not authorised per game, so any signed-in
+          // client that knows the game id can send on this topic. Never act
+          // on the payload itself (e.g. a forged "cancelled"): only treat it
+          // as a hint to re-read the lobby. A real cancellation is detected
+          // by the reload finding the games row gone.
+          callback: (_) => onChange(),
         );
 
     _lobbyChannels[topic] = channel;
@@ -351,18 +350,6 @@ class GameRepository {
     } finally {
       await _client.removeChannel(ephemeral);
     }
-  }
-
-  String? _broadcastReason(Map<String, dynamic> payload) {
-    final direct = payload['reason'];
-    if (direct is String) {
-      return direct;
-    }
-    final nested = payload['payload'];
-    if (nested is Map && nested['reason'] is String) {
-      return nested['reason'] as String;
-    }
-    return null;
   }
 
   Future<List<GamePlayerRecord>> fetchPlayers(String gameId) async {
@@ -431,6 +418,18 @@ class GameRepository {
       rethrow;
     } catch (error) {
       throw _map(error, LobbyErrorKind.match, 'Could not sync the match.');
+    }
+  }
+
+  /// Host-only. Ends a running match immediately (reason `host_ended`).
+  Future<GameRecord> endGame(String gameId) async {
+    try {
+      final raw = await _client.rpc('end_game', params: {'p_game_id': gameId});
+      return GameRecord.fromRow(_asRow(raw, 'end_game'));
+    } on LobbyException {
+      rethrow;
+    } catch (error) {
+      throw _map(error, LobbyErrorKind.match, 'Could not end the match.');
     }
   }
 
@@ -519,6 +518,7 @@ class GameRepository {
           'p_latitude': location.latitude,
           'p_longitude': location.longitude,
           'p_accuracy_meters': accuracy,
+          'p_heading': location.headingDegrees,
           'p_speed': location.speedMetersPerSecond,
           'p_client_timestamp': location.timestamp.toUtc().toIso8601String(),
         },

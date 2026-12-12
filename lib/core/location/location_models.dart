@@ -3,6 +3,7 @@ enum LocationErrorKind {
   permissionDenied,
   permissionDeniedForever,
   timeout,
+  approximateOnly,
   unknown,
 }
 

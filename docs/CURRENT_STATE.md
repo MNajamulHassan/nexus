@@ -1,6 +1,6 @@
 # Current State
 
-Last updated: 2026-12-10
+
 
 This is a live snapshot of what actually exists in the repo, not the plan.
 For the original plan, see [`PROJECT_BLUEPRINT.md`](PROJECT_BLUEPRINT.md).
@@ -111,6 +111,7 @@ with reveals, group mode) exist in code yet. **VERIFIED**
 | `20261021020000_lobby_management.sql` | `update_game_settings`, `kick_player`, manual seeker selection. | unverified |
 | `20261021030000_kick_is_remove_only.sql` | Makes kick remove-only (rejoin clears the kicked marker). | unverified |
 | `20261021040000_infected_mode.sql` | Server-side Infected mode logic. | unverified |
+| `20261210000000_finalize_mvp_hardening.sql` | DB-enforced settings/name bounds, accuracy-aware catch distance, disconnect handling, `end_game`, location purge at match end, stronger join codes. | **not yet applied** |
 
 "Live DB: unverified" means exactly that — whether any of these have been
 applied to the actual Supabase project cannot be determined by reading this

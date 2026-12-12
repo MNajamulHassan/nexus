@@ -16,9 +16,6 @@
 
 <p align="center"><a href="https://mnajamulhassan.github.io/portfolio/img/work/video/manhunt.mp4"><img src="docs/screenshots/trailer-poster.jpg" alt="MANHUNT trailer: real places, real hide and seek" width="720"></a><br><a href="https://mnajamulhassan.github.io/portfolio/img/work/video/manhunt.mp4"><b>▶ Watch the 20-second trailer</b></a></p>
 
-| Home | Create game | Join | Lobby |
-|---|---|---|---|
-| <img src="docs/screenshots/home.jpg" alt="Home screen with the MANHUNT wordmark, Create Game and Join Game"> | <img src="docs/screenshots/create.jpg" alt="Create Game: mode, timing, catch radius and reveal windows"> | <img src="docs/screenshots/join.jpg" alt="Join Game with a six-character code entered"> | <img src="docs/screenshots/lobby.jpg" alt="Lobby showing the join code, match settings and four players"> |
 
 <sub>Rendered from the app's own Flutter widgets at 390×844. Player names are placeholders.</sub>
 
@@ -89,25 +86,4 @@ Release APK for demo devices:
 flutter build apk --release --dart-define-from-file=env/dev.json
 ```
 
-**Database:** apply `supabase/migrations/*.sql` in order through the Supabase SQL editor. The migrations enable PostGIS, create the tables and RLS policies, and add the authoritative RPCs and the Infected mode.
 
-**Tests:** `flutter test` runs the join-code, layout and smoke tests in `test/`.
-
-## 📚 Docs
-
-| Doc | What's in it |
-|---|---|
-| [`PROJECT_BLUEPRINT.md`](docs/PROJECT_BLUEPRINT.md) | The original product and technical spec |
-| [`CURRENT_STATE.md`](docs/CURRENT_STATE.md) | What is actually built today, verified against the code |
-| [`TARGET_STATE.md`](docs/TARGET_STATE.md) | Demo checklist and roadmap phases |
-
-## 🗺️ Roadmap
-
-- **Phase 1 (now):** clean core, a full UI overhaul, and pinging rebuilt with the server as the source of truth
-- **Phase 2:** task zones for hiders
-- **Phase 3:** red zones, taunts with reveals, and Bluetooth catches for short-range reliability
-- **Phase 4:** group mode and a beta
-
-## Team
-
-Built by [Muhammad Najam-ul-Hassan](https://github.com/MNajamulHassan), [Alrayyan Umar](https://github.com/Alrayyanumar56) and [Shaheer Muzaffar](https://github.com/shaheermuzaffar56).

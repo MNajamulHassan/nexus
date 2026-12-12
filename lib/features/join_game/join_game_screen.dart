@@ -7,6 +7,7 @@ import '../../app/theme.dart';
 import '../../core/game/game_providers.dart';
 import '../../core/widgets/app_busy_button.dart';
 import '../../models/game.dart';
+import 'qr_scan_screen.dart';
 
 class JoinGameScreen extends ConsumerStatefulWidget {
   const JoinGameScreen({super.key});
@@ -24,6 +25,17 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
   void dispose() {
     _code.dispose();
     super.dispose();
+  }
+
+  Future<void> _scanQr() async {
+    final code = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => const QrScanScreen()),
+    );
+    if (code == null || !mounted) {
+      return;
+    }
+    _code.text = code;
+    await _join();
   }
 
   Future<void> _join() async {
@@ -141,6 +153,12 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
                 Text('Join'),
               ],
             ),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: _joining ? null : _scanQr,
+            icon: const Icon(Icons.qr_code_scanner),
+            label: const Text('Scan QR code'),
           ),
         ],
       ),
