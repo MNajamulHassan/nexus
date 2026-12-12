@@ -6,6 +6,7 @@ import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' hide Size;
 import '../../app/theme.dart';
 import '../../core/constants/env.dart';
 import '../../core/location/location_models.dart';
+import '../../core/location/location_rationale.dart';
 import '../../core/location/location_providers.dart';
 import '../../core/maps/map_models.dart';
 import '../../core/maps/map_style_service.dart';
@@ -13,7 +14,10 @@ import '../../core/maps/polygon_service.dart';
 import '../../core/widgets/app_error_state.dart';
 
 class MapEditorScreen extends ConsumerStatefulWidget {
-  const MapEditorScreen({super.key});
+  const MapEditorScreen({super.key, this.initial});
+
+  /// Previously confirmed area, reopened for editing.
+  final MapEditorResult? initial;
 
   @override
   ConsumerState<MapEditorScreen> createState() => _MapEditorScreenState();
@@ -40,11 +44,25 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
   PolylineAnnotationManager? _lineManager;
   PolygonAnnotationManager? _polygonManager;
   CircleAnnotation? _userMarker;
-  int _redrawEpoch = 0;
 
   @override
   void initState() {
     super.initState();
+    final initial = widget.initial;
+    if (initial != null) {
+      _playable = initial.playable.polygon;
+      _restricted.addAll([for (final z in initial.restrictedZones) z.polygon]);
+      // Keep new ids clear of the restored ones.
+      for (final p in [_playable!, ..._restricted]) {
+        final n = int.tryParse(p.id.split('-').last) ?? 0;
+        if (n >= _nextId) {
+          _nextId = n + 1;
+        }
+      }
+    }
+    _status = initial == null
+        ? 'Tap "Playable", then tap the map to outline where the game is played.'
+        : 'Editing your saved area.';
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadLocation();
     });
@@ -73,6 +91,12 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
 
     if (_loading && recenter) {
       return;
+    }
+    if (!recenter) {
+      await explainLocationIfNeeded(context, ref.read(locationServiceProvider));
+      if (!mounted) {
+        return;
+      }
     }
 
     setState(() {
@@ -138,18 +162,28 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
   }
 
   void _onMapTapped(MapContentGestureContext context) {
-    if (_mode == MapEditorMode.view) {
-      setState(() {
-        _selectedRestrictedId = null;
-      });
-      return;
-    }
-
     final coordinates = context.point.coordinates;
     final point = GeoPoint(
       longitude: coordinates.lng.toDouble(),
       latitude: coordinates.lat.toDouble(),
     );
+
+    if (_mode == MapEditorMode.view) {
+      // Tap a restricted zone to select it (last drawn wins on overlap);
+      // tap elsewhere to clear the selection.
+      final hit = _restricted.reversed
+          .where((z) => PolygonService.containsPoint(z.vertices, point))
+          .firstOrNull;
+      if (hit != null) {
+        _selectRestricted(hit.id);
+        return;
+      }
+      if (_selectedRestrictedId != null) {
+        setState(() => _selectedRestrictedId = null);
+        _redrawAnnotations();
+      }
+      return;
+    }
 
     setState(() {
       _draftVertices.add(point);
@@ -186,8 +220,28 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
     await manager.update(_userMarker!);
   }
 
+  bool _redrawRunning = false;
+  bool _redrawAgain = false;
+
+  /// Serialized: a redraw requested mid-flight runs once after the current
+  /// one, so two passes never interleave and duplicate annotations.
   Future<void> _redrawAnnotations() async {
-    final epoch = ++_redrawEpoch;
+    if (_redrawRunning) {
+      _redrawAgain = true;
+      return;
+    }
+    _redrawRunning = true;
+    try {
+      do {
+        _redrawAgain = false;
+        await _drawAnnotationsOnce();
+      } while (_redrawAgain && mounted);
+    } finally {
+      _redrawRunning = false;
+    }
+  }
+
+  Future<void> _drawAnnotationsOnce() async {
     final polygons = _polygonManager;
     final lines = _lineManager;
     final vertices = _vertexManager;
@@ -198,7 +252,7 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
     await polygons.deleteAll();
     await lines.deleteAll();
     await vertices.deleteAll();
-    if (!mounted || epoch != _redrawEpoch) {
+    if (!mounted) {
       return;
     }
 
@@ -343,7 +397,27 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
     _redrawAnnotations();
   }
 
-  void _clearPlayable() {
+  Future<void> _clearPlayable() async {
+    final clear = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Clear the play area?'),
+        content: const Text('Restricted zones are kept.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Keep'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Clear'),
+          ),
+        ],
+      ),
+    );
+    if (clear != true || !mounted) {
+      return;
+    }
     setState(() {
       _playable = null;
       if (_mode == MapEditorMode.drawPlayableArea) {
@@ -358,17 +432,7 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
   void _deleteSelectedRestricted() {
     final id = _selectedRestrictedId;
     if (id == null) {
-      if (_restricted.isEmpty) {
-        setState(() {
-          _status = 'No restricted zone to delete.';
-        });
-        return;
-      }
-      setState(() {
-        _restricted.removeLast();
-        _status = 'Last restricted zone deleted.';
-      });
-      _redrawAnnotations();
+      // Never guess which zone: the button is disabled without a selection.
       return;
     }
 
@@ -424,49 +488,9 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
       return;
     }
 
-    await showDialog<void>(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Area confirmed'),
-          content: SingleChildScrollView(child: Text(_summary(result))),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('OK'),
-            ),
-          ],
-        );
-      },
-    );
-
     if (mounted) {
       context.pop(result);
     }
-  }
-
-  String _summary(MapEditorResult result) {
-    final buffer = StringBuffer()
-      ..writeln('Not saved. Temporary editor result only.')
-      ..writeln()
-      ..writeln('Playable: ${result.playable.polygon.vertices.length} vertices')
-      ..writeln(_vertexDump(result.playable.polygon.vertices))
-      ..writeln()
-      ..writeln('Restricted zones: ${result.restrictedZones.length}');
-    for (final zone in result.restrictedZones) {
-      buffer
-        ..writeln('${zone.name}: ${zone.polygon.vertices.length} vertices')
-        ..writeln(_vertexDump(zone.polygon.vertices));
-    }
-    return buffer.toString();
-  }
-
-  String _vertexDump(List<GeoPoint> vertices) {
-    return [
-      for (var i = 0; i < vertices.length; i++)
-        '  ${i + 1}. lng ${vertices[i].longitude.toStringAsFixed(6)}, '
-            'lat ${vertices[i].latitude.toStringAsFixed(6)}',
-    ].join('\n');
   }
 
   String _newId(String prefix) => '$prefix-${_nextId++}';
@@ -717,7 +741,7 @@ class _EditorControls extends StatelessWidget {
                       Expanded(
                         child: Text(
                           status!,
-                          maxLines: 1,
+                          maxLines: 3,
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
@@ -745,9 +769,7 @@ class _EditorControls extends StatelessWidget {
                       _CompactAction(
                         icon: Icons.check,
                         label: 'Complete',
-                        onPressed: isDrawing && canComplete
-                            ? onComplete
-                            : null,
+                        onPressed: isDrawing && canComplete ? onComplete : null,
                       ),
                       _CompactAction(
                         icon: Icons.undo,
@@ -768,7 +790,9 @@ class _EditorControls extends StatelessWidget {
                         icon: Icons.delete_outline,
                         iconColor: NexusTheme.restricted,
                         label: 'Delete zone',
-                        onPressed: hasRestricted ? onDeleteRestricted : null,
+                        onPressed: selectedRestrictedId != null
+                            ? onDeleteRestricted
+                            : null,
                       ),
                       for (var i = 0; i < restricted.length; i++)
                         Padding(
@@ -829,4 +853,3 @@ class _CompactAction extends StatelessWidget {
     );
   }
 }
-

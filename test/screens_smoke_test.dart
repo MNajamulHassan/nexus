@@ -20,8 +20,22 @@ class _ReadyIdentityController extends PlayerIdentityController {
 }
 
 void main() {
-  testWidgets('Home, Join Game and Create Game render at 360x640 with no '
-      'exception', (tester) async {
+  testWidgets(
+    'Home, Join Game and Create Game render at 360x640 with no '
+    'exception',
+    _walkScreens,
+  );
+
+  // Accessibility: large system font must not overflow these screens.
+  testWidgets('same screens render at 1.5x text scale', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _walkScreens(tester);
+  });
+}
+
+Future<void> _walkScreens(WidgetTester tester) async {
+  {
     tester.view.physicalSize = const Size(360, 640);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -37,6 +51,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
+    await tester.scrollUntilVisible(
+      find.text('Join Game'),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Join Game'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
@@ -46,6 +65,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
+    await tester.scrollUntilVisible(
+      find.text('Create Game'),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.text('Create Game'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
@@ -57,5 +81,5 @@ void main() {
     );
     expect(tester.takeException(), isNull);
     expect(find.text('Create lobby'), findsOneWidget);
-  });
+  }
 }

@@ -7,9 +7,7 @@ import 'location_models.dart';
 import 'location_permissions.dart';
 
 class LocationService {
-  const LocationService({
-    this.permissions = const LocationPermissions(),
-  });
+  const LocationService({this.permissions = const LocationPermissions()});
 
   final LocationPermissions permissions;
 
@@ -24,8 +22,7 @@ class LocationService {
       if (!serviceEnabled) {
         return const LocationError(
           kind: LocationErrorKind.servicesDisabled,
-          message:
-              'Location services are turned off. Enable GPS in system settings, then try again.',
+          message: 'Location services are turned off. Enable GPS in system settings, then try again.',
         );
       }
 
@@ -37,16 +34,14 @@ class LocationService {
       if (permission == LocationPermission.denied) {
         return const LocationError(
           kind: LocationErrorKind.permissionDenied,
-          message:
-              'Location permission was denied. Nexus needs location while the app is open to read your GPS position.',
+          message: 'Location permission was denied. Manhunt needs location while the app is open to read your GPS position.',
         );
       }
 
       if (permission == LocationPermission.deniedForever) {
         return const LocationError(
           kind: LocationErrorKind.permissionDeniedForever,
-          message:
-              'Location permission is permanently denied. Open app settings and allow location access, then try again.',
+          message: 'Location permission is permanently denied. Open app settings and allow location access, then try again.',
         );
       }
 
@@ -66,20 +61,17 @@ class LocationService {
     } on LocationServiceDisabledException {
       return const LocationError(
         kind: LocationErrorKind.servicesDisabled,
-        message:
-            'Location services are turned off. Enable GPS in system settings, then try again.',
+        message: 'Location services are turned off. Enable GPS in system settings, then try again.',
       );
     } on PermissionDeniedException {
       return const LocationError(
         kind: LocationErrorKind.permissionDenied,
-        message:
-            'Location permission was denied. Nexus needs location while the app is open to read your GPS position.',
+        message: 'Location permission was denied. Manhunt needs location while the app is open to read your GPS position.',
       );
     } on TimeoutException {
       return const LocationError(
         kind: LocationErrorKind.timeout,
-        message:
-            'Timed out waiting for a GPS fix. Move outdoors or wait for a clearer signal, then refresh.',
+        message: 'Timed out waiting for a GPS fix. Move outdoors or wait for a clearer signal, then refresh.',
       );
     } on PermissionRequestInProgressException {
       return const LocationError(
@@ -108,8 +100,7 @@ class LocationService {
     if (!serviceEnabled) {
       yield const LocationError(
         kind: LocationErrorKind.servicesDisabled,
-        message:
-            'Location services are turned off. Enable GPS in system settings, then try again.',
+        message: 'Location services are turned off. Enable GPS in system settings, then try again.',
       );
       return;
     }
@@ -122,8 +113,7 @@ class LocationService {
     if (permission == LocationPermission.denied) {
       yield const LocationError(
         kind: LocationErrorKind.permissionDenied,
-        message:
-            'Location permission was denied. Nexus needs location while the app is open to read your GPS position.',
+        message: 'Location permission was denied. Manhunt needs location while the app is open to read your GPS position.',
       );
       return;
     }
@@ -131,8 +121,7 @@ class LocationService {
     if (permission == LocationPermission.deniedForever) {
       yield const LocationError(
         kind: LocationErrorKind.permissionDeniedForever,
-        message:
-            'Location permission is permanently denied. Open app settings and allow location access, then try again.',
+        message: 'Location permission is permanently denied. Open app settings and allow location access, then try again.',
       );
       return;
     }

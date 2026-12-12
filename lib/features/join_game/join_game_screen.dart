@@ -28,9 +28,8 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
   }
 
   Future<void> _scanQr() async {
-    final code = await Navigator.of(context).push<String>(
-      MaterialPageRoute(builder: (_) => const QrScanScreen()),
-    );
+    final code = await Navigator.of(context)
+        .push<String>(MaterialPageRoute(builder: (_) => const QrScanScreen()));
     if (code == null || !mounted) {
       return;
     }
@@ -79,7 +78,7 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Join Game')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
+        padding: NexusTheme.pagePadding,
         children: [
           const Icon(Icons.key_outlined, color: NexusTheme.accent, size: 32),
           const SizedBox(height: 12),
@@ -97,6 +96,12 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
             textInputAction: TextInputAction.done,
             autocorrect: false,
             onSubmitted: (_) => _join(),
+            // Join as soon as a full code is typed or pasted.
+            onChanged: (value) {
+              if (value.length == 6) {
+                _join();
+              }
+            },
             inputFormatters: [
               FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]')),
               _UpperCaseTextFormatter(),

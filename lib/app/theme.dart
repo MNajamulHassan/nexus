@@ -32,6 +32,15 @@ abstract final class NexusTheme {
   static const spacingMd = 16.0;
   static const spacingLg = 24.0;
 
+  /// Page padding for every scrolling form/list screen, so content lines up
+  /// across Create, Join, Lobby, Choose name and Results.
+  static const pagePadding = EdgeInsets.fromLTRB(
+    spacingLg,
+    spacingMd,
+    spacingLg,
+    32,
+  );
+
   /// Rajdhani: wordmark, headings, labels, buttons, timers — anything
   /// that reads as an instrument-panel readout or a short, wide-tracked
   /// label. Exo 2: body copy and anything meant to read as prose.
@@ -223,9 +232,7 @@ abstract final class NexusTheme {
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.selected)
-              ? accent
-              : dimText,
+          (states) => states.contains(WidgetState.selected) ? accent : dimText,
         ),
         trackColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected)
@@ -256,9 +263,7 @@ abstract final class NexusTheme {
       ),
       radioTheme: RadioThemeData(
         fillColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.selected)
-              ? accent
-              : dimText,
+          (states) => states.contains(WidgetState.selected) ? accent : dimText,
         ),
       ),
     );

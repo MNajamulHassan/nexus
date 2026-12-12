@@ -36,7 +36,8 @@ class _EditSettingsSheetState extends ConsumerState<EditSettingsSheet> {
   late final TextEditingController _revealDuration;
 
   late GameMode _mode;
-  late bool _tauntsEnabled;
+  // Taunts are not built yet: the toggle is hidden, the stored value kept.
+  late final bool _tauntsEnabled;
   late String _seekerMode;
   String? _seekerPlayerId;
 
@@ -54,7 +55,10 @@ class _EditSettingsSheetState extends ConsumerState<EditSettingsSheet> {
       text: '${game.hidingDurationSeconds}',
     );
     _catchRadius = TextEditingController(
-      text: game.catchRadiusMeters.toStringAsFixed(0),
+      // No rounding: saving the sheet must not change 12.5m to 13m.
+      text: game.catchRadiusMeters % 1 == 0
+          ? game.catchRadiusMeters.toStringAsFixed(0)
+          : '${game.catchRadiusMeters}',
     );
     _revealInterval = TextEditingController(
       text: '${game.revealIntervalSeconds}',
@@ -175,9 +179,6 @@ class _EditSettingsSheetState extends ConsumerState<EditSettingsSheet> {
                 catchRadiusController: _catchRadius,
                 revealIntervalController: _revealInterval,
                 revealDurationController: _revealDuration,
-                tauntsEnabled: _tauntsEnabled,
-                onTauntsChanged: (value) =>
-                    setState(() => _tauntsEnabled = value),
                 enabled: !_saving,
               ),
               const SizedBox(height: 20),
@@ -208,7 +209,7 @@ class _EditSettingsSheetState extends ConsumerState<EditSettingsSheet> {
                           onChanged: _saving
                               ? (_) {}
                               : (value) =>
-                                  setState(() => _seekerPlayerId = value),
+                                    setState(() => _seekerPlayerId = value),
                           child: Column(
                             children: [
                               for (final player in widget.players)
@@ -233,9 +234,8 @@ class _EditSettingsSheetState extends ConsumerState<EditSettingsSheet> {
                 const SizedBox(height: 12),
                 Text(
                   _status!,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.error,
-                  ),
+                  style: Theme.of(context).textTheme.bodyMedium
+                      ?.copyWith(color: Theme.of(context).colorScheme.error),
                 ),
               ],
               const SizedBox(height: 24),

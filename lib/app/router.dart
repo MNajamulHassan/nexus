@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/auth/identity_providers.dart';
+import '../core/maps/map_models.dart';
 import '../features/game_create/create_game_screen.dart';
 import '../features/gps_test/gps_test_screen.dart';
 import '../features/home/home_screen.dart';
@@ -92,7 +93,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/map-editor',
         name: 'mapEditor',
-        builder: (context, state) => const MapEditorScreen(),
+        builder: (context, state) =>
+            MapEditorScreen(initial: state.extra as MapEditorResult?),
       ),
       GoRoute(
         path: '/match/:gameId',

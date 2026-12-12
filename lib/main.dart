@@ -1,9 +1,10 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app/app.dart';
+import 'app/theme.dart';
 import 'core/constants/env.dart';
 
 Future<void> main() async {
@@ -12,11 +13,26 @@ Future<void> main() async {
   MapboxOptions.setAccessToken(AppEnv.mapboxAccessToken);
 
   if (!AppEnv.hasSupabaseConfig) {
-    throw StateError(
-      'Missing Supabase dart-defines. Run with '
-      '--dart-define-from-file=env/dev.json '
-      'and set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY.',
+    // A screen instead of a pre-runApp throw (blank/crashed app).
+    runApp(
+      MaterialApp(
+        theme: NexusTheme.dark,
+        home: const Scaffold(
+          body: Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                'Missing Supabase config. Run with '
+                '--dart-define-from-file=env/dev.json and set SUPABASE_URL '
+                'and SUPABASE_PUBLISHABLE_KEY.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ),
+      ),
     );
+    return;
   }
 
   await Supabase.initialize(

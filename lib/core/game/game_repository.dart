@@ -50,19 +50,12 @@ class GameRepository {
     try {
       await _client.rpc(
         'replace_game_zones',
-        params: {
-          'p_game_id': gameId,
-          'p_zones': _zonesPayload(config),
-        },
+        params: {'p_game_id': gameId, 'p_zones': _zonesPayload(config)},
       );
     } on LobbyException {
       rethrow;
     } catch (error) {
-      throw _map(
-        error,
-        LobbyErrorKind.zones,
-        'Could not save the play area.',
-      );
+      throw _map(error, LobbyErrorKind.zones, 'Could not save the play area.');
     }
   }
 
@@ -188,7 +181,10 @@ class GameRepository {
   /// keys off of).
   Future<bool> wasKicked(String gameId) async {
     try {
-      final raw = await _client.rpc('was_kicked', params: {'p_game_id': gameId});
+      final raw = await _client.rpc(
+        'was_kicked',
+        params: {'p_game_id': gameId},
+      );
       return raw == true;
     } on LobbyException {
       rethrow;
@@ -215,6 +211,68 @@ class GameRepository {
       rethrow;
     } catch (error) {
       throw _map(error, LobbyErrorKind.load, 'Could not load the lobby.');
+    }
+  }
+
+  /// Server clock minus device clock (round-trip midpoint), or null if
+  /// unavailable. Countdowns use it so a wrong phone clock can't skew them.
+  Future<Duration?> fetchClockOffset() async {
+    try {
+      final sent = DateTime.now();
+      final raw = await _client.rpc('server_now');
+      final received = DateTime.now();
+      final midpoint = sent.add(received.difference(sent) ~/ 2);
+      return DateTime.parse(raw as String).difference(midpoint);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Why the match finished (`all_caught`, `all_infected`, `timeout`,
+  /// `no_seekers`, `host_ended`), or null if unknown.
+  Future<String?> fetchFinishReason(String gameId) async {
+    try {
+      final row = await _client
+          .from('game_events')
+          .select('payload')
+          .eq('game_id', gameId)
+          .eq('event_type', 'GAME_FINISHED')
+          .order('created_at', ascending: false)
+          .limit(1)
+          .maybeSingle();
+      final reason = (row?['payload'] as Map?)?['reason'];
+      return reason is String ? reason : null;
+    } catch (_) {
+      return null; // The headline falls back to player statuses.
+    }
+  }
+
+  /// A lobby or match the signed-in player is still part of, if any, so
+  /// Home can offer to return to it.
+  Future<GameRecord?> fetchMyOpenGame() async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) {
+      return null;
+    }
+    try {
+      final row = await _client
+          .from('game_players')
+          .select('games!inner(*)')
+          .eq('player_id', userId)
+          .inFilter('games.status', [
+            'LOBBY',
+            'STARTING',
+            'HIDING_PHASE',
+            'ACTIVE',
+          ])
+          .limit(1)
+          .maybeSingle();
+      final game = row?['games'];
+      return game is Map
+          ? GameRecord.fromRow(Map<String, dynamic>.from(game))
+          : null;
+    } catch (_) {
+      return null; // Only powers an optional banner.
     }
   }
 
@@ -396,7 +454,10 @@ class GameRepository {
 
   Future<GameRecord> startGame(String gameId) async {
     try {
-      final raw = await _client.rpc('start_game', params: {'p_game_id': gameId});
+      final raw = await _client.rpc(
+        'start_game',
+        params: {'p_game_id': gameId},
+      );
       final game = GameRecord.fromRow(_asRow(raw, 'start_game'));
       await _broadcastLobbyChanged(gameId, 'started');
       return game;
@@ -456,6 +517,14 @@ class GameRepository {
         'attempt_catch',
         params: {'p_game_id': gameId, 'p_hider_id': hiderId},
       );
+      // Failed attempts come back as {"error": ...} (not raised) so the
+      // server's cooldown write survives.
+      if (raw is Map && raw['error'] is String) {
+        throw LobbyException(
+          kind: LobbyErrorKind.match,
+          message: raw['error'] as String,
+        );
+      }
       return GameRecord.fromRow(_asRow(raw, 'attempt_catch'));
     } on LobbyException {
       rethrow;
@@ -568,15 +637,13 @@ class GameRepository {
   List<GeoPoint> _verticesFromGeoJson(String geojson) {
     final decoded = jsonDecode(geojson) as Map<String, dynamic>;
     final rings = decoded['coordinates'] as List<dynamic>;
-    final ring = (rings.first as List<dynamic>)
-        .map((pair) {
-          final coords = pair as List<dynamic>;
-          return GeoPoint(
-            longitude: (coords[0] as num).toDouble(),
-            latitude: (coords[1] as num).toDouble(),
-          );
-        })
-        .toList();
+    final ring = (rings.first as List<dynamic>).map((pair) {
+      final coords = pair as List<dynamic>;
+      return GeoPoint(
+        longitude: (coords[0] as num).toDouble(),
+        latitude: (coords[1] as num).toDouble(),
+      );
+    }).toList();
     if (ring.length > 1 &&
         ring.first.longitude == ring.last.longitude &&
         ring.first.latitude == ring.last.latitude) {

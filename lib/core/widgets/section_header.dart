@@ -24,9 +24,13 @@ class SectionHeader extends StatelessWidget {
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, size: 16, color: Theme.of(context).colorScheme.primary),
+                Icon(
+                  icon,
+                  size: 16,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
                 const SizedBox(width: 6),
-                Text(label, style: style),
+                Flexible(child: Text(label, style: style)),
               ],
             ),
     );

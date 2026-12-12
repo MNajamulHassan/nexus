@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' hide Size;
@@ -12,8 +13,10 @@ import '../../app/debug_config.dart';
 import '../../app/theme.dart';
 import '../../core/auth/auth_models.dart';
 import '../../core/auth/identity_providers.dart';
+import '../../core/constants/env.dart';
 import '../../core/game/game_providers.dart';
 import '../../core/location/location_models.dart';
+import '../../core/location/location_rationale.dart';
 import '../../core/location/location_providers.dart';
 import '../../core/maps/map_models.dart';
 import '../../core/maps/map_style_service.dart';
@@ -39,6 +42,13 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
   bool _loading = true;
   String? _error;
   String? _locationNotice;
+  LocationErrorKind? _locationErrorKind;
+  Timer? _locationRetryTimer;
+  Duration _clockOffset = Duration.zero;
+
+  /// Device time corrected to the server clock (started_at etc. are server
+  /// timestamps).
+  DateTime get _serverNow => DateTime.now().add(_clockOffset);
   String? _visibilityNotice;
 
   GameRecord? _game;
@@ -117,6 +127,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     _catchBannerTimer = null;
     _heartbeatTimer?.cancel();
     _heartbeatTimer = null;
+    _locationRetryTimer?.cancel();
     unawaited(_locationSub?.cancel());
     _locationSub = null;
   }
@@ -130,6 +141,15 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
   }
 
   Future<void> _bootstrap() async {
+    if (!AppEnv.hasMapboxToken) {
+      setState(() {
+        _loading = false;
+        _error =
+            'MAPBOX_ACCESS_TOKEN is missing. Run with '
+            '--dart-define-from-file=env/dev.json.';
+      });
+      return;
+    }
     try {
       await WakelockPlus.enable();
     } catch (_) {
@@ -137,6 +157,13 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     }
     try {
       final repo = ref.read(gameRepositoryProvider);
+      unawaited(
+        repo.fetchClockOffset().then((offset) {
+          if (offset != null) {
+            _clockOffset = offset;
+          }
+        }),
+      );
       final game = await repo.fetchGame(widget.gameId);
       final players = await repo.fetchPlayers(widget.gameId);
       final zones = await repo.fetchZones(widget.gameId);
@@ -160,6 +187,10 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
         return;
       }
 
+      await explainLocationIfNeeded(context, ref.read(locationServiceProvider));
+      if (!mounted) {
+        return;
+      }
       _startLocationStream();
       _displayTicker = Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) {
@@ -233,7 +264,9 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
       _players = players;
     });
     final newlyEliminated = players
-        .where((p) => p.isEliminated && !previouslyEliminated.contains(p.playerId))
+        .where(
+          (p) => p.isEliminated && !previouslyEliminated.contains(p.playerId),
+        )
         .toList();
     if (newlyEliminated.isNotEmpty) {
       final name =
@@ -251,8 +284,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
           _showCatchBanner('You were infected - you are now a seeker');
         } else {
           final name =
-              _profiles[newlyInfected.first.playerId]?.displayName ??
-              'A hider';
+              _profiles[newlyInfected.first.playerId]?.displayName ?? 'A hider';
           _showCatchBanner('$name was infected');
         }
       }
@@ -422,6 +454,12 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     return _lookup(_players, userId);
   }
 
+  void _restartLocationStream() {
+    _locationRetryTimer?.cancel();
+    unawaited(_locationSub?.cancel());
+    _startLocationStream();
+  }
+
   void _startLocationStream() {
     _locationSub = ref.read(locationServiceProvider).watchPosition().listen((
       result,
@@ -432,7 +470,10 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
       switch (result) {
         case LocationFix(:final location):
           final point = PolygonService.toPoint(
-            GeoPoint(longitude: location.longitude, latitude: location.latitude),
+            GeoPoint(
+              longitude: location.longitude,
+              latitude: location.latitude,
+            ),
           );
           final accuracy = location.accuracyMeters;
           setState(() {
@@ -444,14 +485,30 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                       '(${accuracy?.toStringAsFixed(0) ?? '?'}m). '
                       'Move to open sky — you are not being tracked.'
                 : null;
+            _locationErrorKind = null;
             _initialCenter ??= point;
           });
           unawaited(_showSelfMarker(location));
           _lastRealFixSentAt = DateTime.now();
           unawaited(_reportLocation(location));
           unawaited(_drawCatchRadius());
-        case LocationError(:final message):
-          setState(() => _locationNotice = message);
+        case LocationError(:final kind, :final message):
+          setState(() {
+            _locationNotice = message;
+            _locationErrorKind = kind;
+          });
+          // Resubscribe so tracking resumes once GPS/permission is back.
+          // Not for a plain denial (it would re-prompt every few seconds;
+          // the player retries by hand) or approximate-only (stream lives on).
+          if (kind != LocationErrorKind.permissionDenied &&
+              kind != LocationErrorKind.approximateOnly) {
+            _locationRetryTimer?.cancel();
+            _locationRetryTimer = Timer(const Duration(seconds: 5), () {
+              if (mounted && !_navigatedAway) {
+                _restartLocationStream();
+              }
+            });
+          }
       }
     });
   }
@@ -936,7 +993,9 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
         ),
         zoom: MapStyleService.defaultZoom,
       ),
-      transition: const FlyViewportTransition(duration: Duration(milliseconds: 600)),
+      transition: const FlyViewportTransition(
+        duration: Duration(milliseconds: 600),
+      ),
     );
   }
 
@@ -953,7 +1012,9 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
         bearing: camera.bearing,
         pitch: camera.pitch,
       ),
-      transition: const FlyViewportTransition(duration: Duration(milliseconds: 250)),
+      transition: const FlyViewportTransition(
+        duration: Duration(milliseconds: 250),
+      ),
     );
   }
 
@@ -970,7 +1031,9 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
         bearing: 0,
         pitch: camera.pitch,
       ),
-      transition: const FlyViewportTransition(duration: Duration(milliseconds: 300)),
+      transition: const FlyViewportTransition(
+        duration: Duration(milliseconds: 300),
+      ),
     );
   }
 
@@ -998,7 +1061,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     if (game == null || activeAt == null) {
       return false;
     }
-    final elapsed = DateTime.now().difference(activeAt).inSeconds;
+    final elapsed = _serverNow.difference(activeAt).inSeconds;
     if (elapsed < 0) {
       return false;
     }
@@ -1047,6 +1110,23 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     return null;
   }
 
+  /// Seconds until the current reveal ends, or until the next one starts.
+  int? get _revealSecondsLeft {
+    final game = _game;
+    final activeAt = _activeAt;
+    if (game == null || activeAt == null || game.status != 'ACTIVE') {
+      return null;
+    }
+    final elapsed = _serverNow.difference(activeAt).inSeconds;
+    if (elapsed < 0) {
+      return null;
+    }
+    final phase = elapsed % game.revealIntervalSeconds;
+    return phase < game.revealDurationSeconds
+        ? game.revealDurationSeconds - phase
+        : game.revealIntervalSeconds - phase;
+  }
+
   int get _secondsRemaining {
     final game = _game;
     if (game == null) {
@@ -1056,7 +1136,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     if (target == null) {
       return 0;
     }
-    final remaining = target.difference(DateTime.now()).inSeconds;
+    final remaining = target.difference(_serverNow).inSeconds;
     return remaining < 0 ? 0 : remaining;
   }
 
@@ -1064,8 +1144,48 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
   Widget build(BuildContext context) {
     // No system AppBar during the match — the reference design is a
     // full-bleed tactical map with no title bar at all.
-    return Scaffold(body: _buildBody());
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          unawaited(_confirmLeaveScreen());
+        }
+      },
+      child: Scaffold(body: _buildBody()),
+    );
   }
+
+  Future<void> _confirmLeaveScreen() async {
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Leave the match screen?'),
+        content: const Text(
+          'The match keeps running, but you stop sending your location and '
+          'will show as disconnected. You can return from Home.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Stay'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Leave'),
+          ),
+        ],
+      ),
+    );
+    if (leave == true && mounted) {
+      context.go('/');
+    }
+  }
+
+  Widget _homeButton() => OutlinedButton.icon(
+    onPressed: () => context.go('/'),
+    icon: const Icon(Icons.home_outlined),
+    label: const Text('Home'),
+  );
 
   Widget _buildBody() {
     if (_loading) {
@@ -1073,7 +1193,17 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     }
     final error = _error;
     if (error != null) {
-      return AppErrorState(message: error);
+      return AppErrorState(
+        message: error,
+        onRetry: () {
+          setState(() {
+            _error = null;
+            _loading = true;
+          });
+          unawaited(_bootstrap());
+        },
+        secondaryAction: _homeButton(),
+      );
     }
 
     final location = _myLocation;
@@ -1087,7 +1217,39 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
             children: [
               const CircularProgressIndicator(),
               const SizedBox(height: 16),
-              Text(_locationNotice ?? 'Waiting for GPS…'),
+              Text(
+                _locationNotice ?? 'Waiting for GPS…',
+                textAlign: TextAlign.center,
+              ),
+              if (_locationErrorKind != null) ...[
+                const SizedBox(height: 16),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton(
+                      onPressed: _restartLocationStream,
+                      child: const Text('Retry'),
+                    ),
+                    if (_locationErrorKind ==
+                        LocationErrorKind.servicesDisabled)
+                      OutlinedButton(
+                        onPressed: () => ref
+                            .read(locationServiceProvider)
+                            .openLocationSettings(),
+                        child: const Text('Location settings'),
+                      )
+                    else
+                      OutlinedButton(
+                        onPressed: () =>
+                            ref.read(locationServiceProvider).openAppSettings(),
+                        child: const Text('App settings'),
+                      ),
+                    _homeButton(),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -1108,7 +1270,9 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
           onMapCreated: _onMapCreated,
           onMapLoadErrorListener: (event) {
             if (mounted) {
-              setState(() => _locationNotice = 'Map failed to load: ${event.message}');
+              setState(
+                () => _locationNotice = 'Map failed to load: ${event.message}',
+              );
             }
           },
         ),
@@ -1136,6 +1300,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                           eliminated: _myPlayer?.isEliminated ?? false,
                           revealActive: _revealActive,
                           secondsRemaining: _secondsRemaining,
+                          revealSecondsLeft: _revealSecondsLeft,
                           hidersRemaining: _players
                               .where((p) => p.isHider && p.status == 'ACTIVE')
                               .length,
@@ -1152,6 +1317,40 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                             setState(() => _showLegend = !_showLegend),
                       ),
                     ],
+                  ),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 250),
+                    child: _catchBanner == null
+                        ? const SizedBox.shrink()
+                        : Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: AppCard(
+                              color: NexusTheme.danger.withValues(alpha: 0.92),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 10,
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.flash_on,
+                                    color: NexusTheme.textPrimary,
+                                    size: 18,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      _catchBanner!,
+                                      style: const TextStyle(
+                                        color: NexusTheme.textPrimary,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
                   ),
                   if (showGpsDebug) ...[
                     const SizedBox(height: 6),
@@ -1178,50 +1377,11 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
             ),
           ),
         ),
-        Positioned(
-          top: insets.top + 90,
-          left: 12,
-          right: 12,
-          child: IgnorePointer(
-            ignoring: _catchBanner == null,
-            child: AnimatedOpacity(
-              opacity: _catchBanner != null ? 1 : 0,
-              duration: const Duration(milliseconds: 250),
-              curve: Curves.easeInOut,
-              child: AppCard(
-                color: NexusTheme.danger.withValues(alpha: 0.92),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 10,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.flash_on,
-                      color: NexusTheme.textPrimary,
-                      size: 18,
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        _catchBanner ?? '',
-                        style: const TextStyle(
-                          color: NexusTheme.textPrimary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
         if (_catchCandidates.isNotEmpty)
           Positioned(
-            left: 12,
-            right: 12,
+            // Between the corner control columns (~56px each side).
+            left: 72,
+            right: 72,
             bottom: insets.bottom + 16,
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1267,7 +1427,10 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
           bottom: insets.bottom + 16,
           child: Column(
             children: [
-              _ZoomPill(onZoomIn: () => _zoomBy(1), onZoomOut: () => _zoomBy(-1)),
+              _ZoomPill(
+                onZoomIn: () => _zoomBy(1),
+                onZoomOut: () => _zoomBy(-1),
+              ),
               const SizedBox(height: 10),
               _GlassSquareButton(
                 icon: Icons.my_location,
@@ -1343,6 +1506,7 @@ class _HoldToCatchButtonState extends State<_HoldToCatchButton>
     if (_busy) {
       return;
     }
+    HapticFeedback.mediumImpact();
     setState(() => _holding = true);
     _controller.forward(from: 0);
   }
@@ -1359,14 +1523,14 @@ class _HoldToCatchButtonState extends State<_HoldToCatchButton>
     if (status != AnimationStatus.completed || _busy) {
       return;
     }
+    HapticFeedback.heavyImpact();
     setState(() => _busy = true);
     try {
       await widget.onCatch();
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('$error')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$error')));
       }
     } finally {
       if (mounted) {
@@ -1381,44 +1545,67 @@ class _HoldToCatchButtonState extends State<_HoldToCatchButton>
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onLongPressStart: (_) => _start(),
-      onLongPressEnd: (_) => _cancel(),
-      onLongPressCancel: _cancel,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeInOut,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          color: NexusTheme.surface,
-          borderRadius: BorderRadius.circular(NexusTheme.cardRadius),
-          border: Border.all(
-            color: _holding ? NexusTheme.danger : NexusTheme.hairline,
-            width: _holding ? 1.5 : 1,
+    return Semantics(
+      button: true,
+      label:
+          'Catch ${widget.label}, ${widget.distanceMeters.round()} meters '
+          'away. Press and hold for 5 seconds.',
+      excludeSemantics: true,
+      child: GestureDetector(
+        onLongPressStart: (_) => _start(),
+        onLongPressEnd: (_) => _cancel(),
+        onLongPressCancel: _cancel,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeInOut,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            color: NexusTheme.surface,
+            borderRadius: BorderRadius.circular(NexusTheme.cardRadius),
+            border: Border.all(
+              color: _holding ? NexusTheme.danger : NexusTheme.hairline,
+              width: _holding ? 1.5 : 1,
+            ),
           ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              width: 22,
-              height: 22,
-              child: AnimatedBuilder(
-                animation: _controller,
-                builder: (context, _) => CircularProgressIndicator(
-                  strokeWidth: 2,
-                  value: _busy ? null : _controller.value,
-                  color: NexusTheme.danger,
-                  backgroundColor: NexusTheme.hairline,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 22,
+                height: 22,
+                child: AnimatedBuilder(
+                  animation: _controller,
+                  builder: (context, _) => CircularProgressIndicator(
+                    strokeWidth: 2,
+                    value: _busy ? null : _controller.value,
+                    color: NexusTheme.danger,
+                    backgroundColor: NexusTheme.hairline,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 10),
-            Text(
-              'Hold to catch ${widget.label} · ${widget.distanceMeters.round()}m',
-              style: NexusTheme.readout.copyWith(fontWeight: FontWeight.w600),
-            ),
-          ],
+              const SizedBox(width: 10),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${widget.label} · ${widget.distanceMeters.round()} m',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: NexusTheme.readout.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      _holding ? 'Keep holding…' : 'Hold 5 s to catch',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1489,6 +1676,7 @@ class _BrandHud extends StatelessWidget {
     required this.eliminated,
     required this.revealActive,
     required this.secondsRemaining,
+    required this.revealSecondsLeft,
     required this.hidersRemaining,
     required this.sightingsCount,
     required this.locationNotice,
@@ -1500,6 +1688,7 @@ class _BrandHud extends StatelessWidget {
   final bool eliminated;
   final bool revealActive;
   final int secondsRemaining;
+  final int? revealSecondsLeft;
   final int hidersRemaining;
   final int sightingsCount;
   final String? locationNotice;
@@ -1518,10 +1707,10 @@ class _BrandHud extends StatelessWidget {
         eliminated
             ? 'SPECTATING'
             : myRole == 'SEEKER'
-                ? (revealActive
-                    ? 'HIDERS VISIBLE'
-                    : 'HUNTING · $hidersRemaining HIDING')
-                : (revealActive ? 'YOU ARE EXPOSED' : 'HIDDEN'),
+            ? (revealActive
+                  ? 'HIDERS VISIBLE'
+                  : 'HUNTING · $hidersRemaining HIDING')
+            : (revealActive ? 'YOU ARE EXPOSED' : 'HIDDEN'),
         eliminated
             ? NexusTheme.dimText
             : (revealActive ? NexusTheme.danger : NexusTheme.accent),
@@ -1552,7 +1741,7 @@ class _BrandHud extends StatelessWidget {
           Text(
             subtitle,
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              fontSize: 10,
+              fontSize: 12,
               letterSpacing: 1.5,
               fontWeight: FontWeight.w600,
               color: subtitleColor,
@@ -1567,7 +1756,7 @@ class _BrandHud extends StatelessWidget {
           Text(
             clockLabel,
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              fontSize: 9,
+              fontSize: 11,
               letterSpacing: 1.5,
               color: NexusTheme.dimText,
             ),
@@ -1580,31 +1769,41 @@ class _BrandHud extends StatelessWidget {
               color: NexusTheme.accent,
             ),
           ),
+          if (revealSecondsLeft != null && !eliminated) ...[
+            const SizedBox(height: 2),
+            Text(
+              '${revealActive ? 'Reveal ends in' : 'Next reveal in'} '
+              '${_formatClock(revealSecondsLeft!)}',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: revealActive
+                    ? NexusTheme.danger
+                    : NexusTheme.textPrimary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
           if (status == 'ACTIVE' && myRole == 'SEEKER' && revealActive) ...[
             const SizedBox(height: 4),
             Text(
               'Sightings: $sightingsCount',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 11),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(fontSize: 12),
             ),
           ],
           if (visibilityNotice != null) ...[
             const SizedBox(height: 4),
             Text(
               visibilityNotice!,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                fontSize: 11,
-                color: NexusTheme.danger,
-              ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(fontSize: 12, color: NexusTheme.danger),
             ),
           ],
           if (locationNotice != null) ...[
             const SizedBox(height: 4),
             Text(
               locationNotice!,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                fontSize: 11,
-                color: NexusTheme.danger,
-              ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(fontSize: 12, color: NexusTheme.danger),
             ),
           ],
         ],
@@ -1643,7 +1842,10 @@ class _LegendPanel extends StatelessWidget {
     // identical-looking row for it below (that was the "legend isn't
     // accurate" duplicate: a seeker would see a red triangle twice).
     final otherRoleRow = myRole == 'SEEKER'
-        ? _LegendRow(swatch: _LegendRing(color: NexusTheme.accent), label: 'HIDER')
+        ? _LegendRow(
+            swatch: _LegendRing(color: NexusTheme.accent),
+            label: 'HIDER',
+          )
         : _LegendRow(
             swatch: _LegendTriangle(color: NexusTheme.danger),
             label: 'SEEKER',
@@ -1669,17 +1871,24 @@ class _LegendPanel extends StatelessWidget {
               Text(
                 'LEGEND',
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  fontSize: 9,
+                  fontSize: 11,
                   letterSpacing: 1.5,
                   fontWeight: FontWeight.w700,
                   color: NexusTheme.dimText,
                 ),
               ),
-              GestureDetector(
-                onTap: onToggle,
-                child: const Padding(
-                  padding: EdgeInsets.all(2),
-                  child: Icon(Icons.close, size: 13, color: NexusTheme.dimText),
+              IconButton(
+                onPressed: onToggle,
+                tooltip: 'Hide legend',
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(
+                  width: 40,
+                  height: 40,
+                ),
+                icon: const Icon(
+                  Icons.close,
+                  size: 18,
+                  color: NexusTheme.dimText,
                 ),
               ),
             ],
@@ -1750,7 +1959,7 @@ class _LegendRow extends StatelessWidget {
             Text(
               label,
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                fontSize: 10,
+                fontSize: 12,
                 letterSpacing: 1.2,
                 fontWeight: FontWeight.w700,
                 color: NexusTheme.textPrimary,
@@ -1762,7 +1971,7 @@ class _LegendRow extends StatelessWidget {
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
                   letterSpacing: 1.2,
                   color: NexusTheme.dimText,
-                  fontSize: 9,
+                  fontSize: 11,
                 ),
               ),
           ],
@@ -1824,7 +2033,9 @@ class _LegendOutlineSquare extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(decoration: BoxDecoration(border: Border.all(color: color, width: 2)));
+    return DecoratedBox(
+      decoration: BoxDecoration(border: Border.all(color: color, width: 2)),
+    );
   }
 }
 

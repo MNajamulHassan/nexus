@@ -63,6 +63,47 @@ abstract final class PolygonService {
   }
 
   /// Returns a human-readable error, or null when the draft can be confirmed.
+  /// Ray-casting point-in-polygon test on an unclosed ring.
+  static bool containsPoint(List<GeoPoint> ring, GeoPoint point) {
+    var inside = false;
+    for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      final a = ring[i];
+      final b = ring[j];
+      if ((a.latitude > point.latitude) != (b.latitude > point.latitude) &&
+          point.longitude <
+              (b.longitude - a.longitude) *
+                      (point.latitude - a.latitude) /
+                      (b.latitude - a.latitude) +
+                  a.longitude) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  }
+
+  /// True if any two non-adjacent edges of the closed ring cross (the
+  /// server's ST_IsValid would reject it).
+  static bool selfIntersects(List<GeoPoint> ring) {
+    final n = ring.length;
+    double cross(GeoPoint o, GeoPoint a, GeoPoint b) =>
+        (a.longitude - o.longitude) * (b.latitude - o.latitude) -
+        (a.latitude - o.latitude) * (b.longitude - o.longitude);
+    bool crosses(GeoPoint a, GeoPoint b, GeoPoint c, GeoPoint d) =>
+        cross(a, b, c) * cross(a, b, d) < 0 &&
+        cross(c, d, a) * cross(c, d, b) < 0;
+    for (var i = 0; i < n; i++) {
+      for (var j = i + 2; j < n; j++) {
+        if (i == 0 && j == n - 1) {
+          continue; // Edges sharing the closing vertex.
+        }
+        if (crosses(ring[i], ring[(i + 1) % n], ring[j], ring[(j + 1) % n])) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   static String? validateForConfirm({
     required MapPolygon? playable,
     required List<MapPolygon> restrictedZones,
@@ -73,6 +114,9 @@ abstract final class PolygonService {
 
     if (_hasDuplicateConsecutive(playable.vertices)) {
       return 'Playable area has duplicate consecutive points.';
+    }
+    if (selfIntersects(playable.vertices)) {
+      return 'Playable area edges cross each other. Move a point to untangle it.';
     }
 
     final playablePolygon = toPolygon(playable.vertices);
@@ -87,6 +131,9 @@ abstract final class PolygonService {
       }
       if (_hasDuplicateConsecutive(zone.vertices)) {
         return 'Restricted zone ${index + 1} has duplicate consecutive points.';
+      }
+      if (selfIntersects(zone.vertices)) {
+        return 'Restricted zone ${index + 1} edges cross each other.';
       }
 
       final restrictedPolygon = toPolygon(zone.vertices);

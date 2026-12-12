@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/theme.dart';
 import '../../core/auth/auth_models.dart';
+import '../../core/auth/identity_providers.dart';
 import '../../core/game/game_providers.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_error_state.dart';
@@ -25,6 +26,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
   GameRecord? _game;
   List<GamePlayerRecord> _players = const [];
   Map<String, PlayerProfile> _profiles = const {};
+  String? _reason;
 
   @override
   void initState() {
@@ -40,6 +42,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
       final profiles = await repo.fetchProfiles([
         for (final player in players) player.playerId,
       ]);
+      final reason = await repo.fetchFinishReason(widget.gameId);
       if (!mounted) {
         return;
       }
@@ -47,6 +50,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
         _game = game;
         _players = players;
         _profiles = profiles;
+        _reason = reason;
         _loading = false;
       });
     } catch (error) {
@@ -97,41 +101,73 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
     final hidersRemaining = _players
         .where((p) => p.isHider && p.status == 'ACTIVE')
         .length;
-    final seekerWon = hidersRemaining == 0;
     final isInfected = game.mode == GameMode.infected;
+    // The server's finish reason wins: player statuses alone can't tell a
+    // host-ended match or a no-seeker finish from a timeout.
+    final bool? seekerWon = switch (_reason) {
+      'all_caught' || 'all_infected' => true,
+      'timeout' || 'no_seekers' => false,
+      'host_ended' => null,
+      _ => hidersRemaining == 0,
+    };
+    final userId = ref.watch(playerIdentityProvider).value?.userId;
+    final me = _players.where((p) => p.playerId == userId).firstOrNull;
+    // In both modes the final seeker side wins together, as do the hiders.
+    final bool? iWon = seekerWon == null || me == null
+        ? null
+        : seekerWon == me.isSeeker;
+    final anyDisconnected = _players.any((p) => p.isHider && p.isDisconnected);
+    final color = switch (seekerWon) {
+      true => NexusTheme.danger,
+      false => NexusTheme.success,
+      null => NexusTheme.accent,
+    };
+    final title = switch (seekerWon) {
+      null => 'Match ended',
+      true => isInfected ? 'Seekers infected everyone' : 'Seeker wins',
+      false => isInfected ? 'Hiders survived' : 'Hiders win',
+    };
+    final subtitle = switch (_reason) {
+      'host_ended' => 'The host ended the match early.',
+      'no_seekers' => 'No seeker was left in the match.',
+      _ when seekerWon == true =>
+        anyDisconnected
+            ? 'No hiders are left in the match.'
+            : isInfected
+            ? 'No hiders remain.'
+            : 'Every hider was caught.',
+      _ =>
+        isInfected
+            ? 'Time ran out before every hider was infected.'
+            : 'Time ran out before all hiders were caught.',
+    };
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+      padding: NexusTheme.pagePadding,
       children: [
         AppCard(
           child: Column(
             children: [
-              Icon(
-                Icons.emoji_events_outlined,
-                size: 40,
-                color: seekerWon ? NexusTheme.danger : NexusTheme.success,
-              ),
+              Icon(Icons.emoji_events_outlined, size: 40, color: color),
               const SizedBox(height: 8),
-              Text(
-                isInfected
-                    ? (seekerWon
-                          ? 'Seekers infected everyone'
-                          : 'Hiders survived')
-                    : (seekerWon ? 'Seeker wins' : 'Hiders win'),
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  color: seekerWon ? NexusTheme.danger : NexusTheme.success,
-                  fontWeight: FontWeight.w700,
+              if (iWon != null)
+                Text(
+                  iWon ? 'YOU WON' : 'YOU LOST',
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    letterSpacing: 2,
+                    fontWeight: FontWeight.w700,
+                    color: iWon ? NexusTheme.success : NexusTheme.dimText,
+                  ),
                 ),
+              Text(
+                title,
+                style: Theme.of(context).textTheme.headlineSmall
+                    ?.copyWith(color: color, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 4),
               Text(
-                isInfected
-                    ? (seekerWon
-                          ? 'No hiders remain.'
-                          : 'Time ran out before every hider was infected.')
-                    : (seekerWon
-                          ? 'Every hider was caught.'
-                          : 'Time ran out before all hiders were caught.'),
+                subtitle,
+                textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
             ],
@@ -139,11 +175,20 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
         ),
         const SizedBox(height: 24),
         if (isInfected)
-          ..._buildInfectedLists(context, seekerWon, activeAt, endedAt)
+          ..._buildInfectedLists(context, activeAt, endedAt)
         else
           ..._buildHideAndSeekLists(context, seekerWon, activeAt, endedAt),
         const SizedBox(height: 24),
         FilledButton.icon(
+          onPressed: () {
+            context.go('/');
+            context.push('/create-game');
+          },
+          icon: const Icon(Icons.replay),
+          label: const Text('New game'),
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
           onPressed: () => context.go('/'),
           icon: const Icon(Icons.home_outlined),
           label: const Text('Back to home'),
@@ -154,7 +199,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
 
   List<Widget> _buildHideAndSeekLists(
     BuildContext context,
-    bool seekerWon,
+    bool? seekerWon,
     DateTime? activeAt,
     DateTime endedAt,
   ) {
@@ -172,7 +217,11 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
         const SizedBox(height: 8),
         _PlayerTile(
           name: _profiles[seeker.playerId]?.displayName ?? 'Player',
-          subtitle: seekerWon ? 'Caught everyone' : 'Hiders held out',
+          subtitle: switch (seekerWon) {
+            true => 'Caught everyone',
+            false => 'Hiders held out',
+            null => 'Match ended early',
+          },
           icon: Icons.search,
         ),
         const SizedBox(height: 24),
@@ -192,9 +241,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
                 : hider.isDisconnected
                 ? 'Disconnected'
                 : 'Survived the whole match',
-            icon: hider.caughtAt != null
-                ? Icons.flash_on
-                : Icons.verified_user,
+            icon: hider.caughtAt != null ? Icons.flash_on : Icons.verified_user,
           ),
         ),
     ];
@@ -202,7 +249,6 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
 
   List<Widget> _buildInfectedLists(
     BuildContext context,
-    bool seekerWon,
     DateTime? activeAt,
     DateTime endedAt,
   ) {

@@ -7,6 +7,11 @@ import '../../app/theme.dart';
 import '../../core/auth/identity_providers.dart';
 import '../../core/game/game_providers.dart';
 import '../../core/widgets/app_card.dart';
+import '../../models/game.dart';
+
+final _openGameProvider = FutureProvider.autoDispose<GameRecord?>(
+  (ref) => ref.watch(gameRepositoryProvider).fetchMyOpenGame(),
+);
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -15,6 +20,7 @@ class HomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final identity = ref.watch(playerIdentityProvider).value;
     final displayName = identity?.profile.displayName;
+    final openGame = ref.watch(_openGameProvider).value;
 
     ref.listen<String?>(homeNoticeProvider, (previous, next) {
       if (next == null) {
@@ -67,9 +73,8 @@ class HomeScreen extends ConsumerWidget {
                   Text(
                     'Real places. Real hide and seek.',
                     textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: NexusTheme.dimText,
-                    ),
+                    style: Theme.of(context).textTheme.bodyMedium
+                        ?.copyWith(color: NexusTheme.dimText),
                   ),
                   const SizedBox(height: 24),
                   const AppCard(
@@ -86,25 +91,58 @@ class HomeScreen extends ConsumerWidget {
                       ],
                     ),
                   ),
+                  if (openGame != null) ...[
+                    const SizedBox(height: 16),
+                    AppCard(
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.play_circle_outline,
+                            color: NexusTheme.accent,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              openGame.status == 'LOBBY'
+                                  ? 'You are still in lobby ${openGame.joinCode}.'
+                                  : 'Your match is still running.',
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => context.go(
+                              openGame.status == 'LOBBY'
+                                  ? '/lobby/${openGame.id}'
+                                  : '/match/${openGame.id}',
+                            ),
+                            child: const Text('Return'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 28),
                   AnimatedCrossFade(
                     duration: const Duration(milliseconds: 250),
                     crossFadeState: displayName != null
                         ? CrossFadeState.showFirst
                         : CrossFadeState.showSecond,
-                    firstChild: Column(
-                      children: [
-                        Text(
-                          displayName ?? '',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        TextButton.icon(
-                          onPressed: () => context.push('/choose-name'),
-                          icon: const Icon(Icons.edit_outlined, size: 18),
-                          label: const Text('Edit Name'),
-                        ),
-                      ],
+                    // Full width, so the name centres like the rest of Home.
+                    firstChild: SizedBox(
+                      width: double.infinity,
+                      child: Column(
+                        children: [
+                          Text(
+                            displayName ?? '',
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          TextButton.icon(
+                            onPressed: () => context.push('/choose-name'),
+                            icon: const Icon(Icons.edit_outlined, size: 18),
+                            label: const Text('Edit Name'),
+                          ),
+                        ],
+                      ),
                     ),
                     secondChild: const SizedBox(height: 48),
                   ),

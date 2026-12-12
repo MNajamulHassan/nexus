@@ -38,8 +38,6 @@ void main() {
               catchRadiusController: catchRadius,
               revealIntervalController: revealInterval,
               revealDurationController: revealDuration,
-              tauntsEnabled: true,
-              onTauntsChanged: (_) {},
             ),
           ),
         ),

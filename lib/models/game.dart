@@ -165,7 +165,8 @@ class SeekerSighting {
 }
 
 /// A hider the seeker is currently close enough to catch, per the server's
-/// proximity check. Never carries raw coordinates — only distance.
+/// proximity check. Carries the hider's position so the seeker can see
+/// whom they are catching.
 class CatchCandidate {
   const CatchCandidate({
     required this.hiderId,
