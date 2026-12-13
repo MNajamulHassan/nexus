@@ -27,7 +27,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        theme: NexusTheme.dark,
+        theme: NexusTheme.light,
         home: Scaffold(
           body: SingleChildScrollView(
             child: GameSettingsForm(

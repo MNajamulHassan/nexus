@@ -14,7 +14,7 @@ class NexusApp extends ConsumerWidget {
     return MaterialApp.router(
       title: NexusTheme.appName,
       debugShowCheckedModeBanner: false,
-      theme: NexusTheme.dark,
+      theme: NexusTheme.light,
       routerConfig: router,
     );
   }

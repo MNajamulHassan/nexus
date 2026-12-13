@@ -16,7 +16,7 @@ Future<void> main() async {
     // A screen instead of a pre-runApp throw (blank/crashed app).
     runApp(
       MaterialApp(
-        theme: NexusTheme.dark,
+        theme: NexusTheme.light,
         home: const Scaffold(
           body: Center(
             child: Padding(

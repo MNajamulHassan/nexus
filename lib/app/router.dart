@@ -16,6 +16,7 @@ import '../features/onboarding/boot_screen.dart';
 import '../features/onboarding/choose_name_screen.dart';
 import '../features/results/results_screen.dart';
 import '../features/zombie/zombie_screen.dart';
+import '../models/game_config.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   final refresh = ValueNotifier<int>(0);
@@ -75,7 +76,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/create-game',
         name: 'createGame',
-        builder: (context, state) => const CreateGameScreen(),
+        builder: (context, state) => CreateGameScreen(
+          initialMode: state.uri.queryParameters['mode'] == 'infected'
+              ? GameMode.infected
+              : GameMode.hideAndSeek,
+        ),
       ),
       GoRoute(
         path: '/join-game',

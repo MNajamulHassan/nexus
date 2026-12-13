@@ -13,7 +13,9 @@ import '../../models/game_config.dart';
 import 'game_settings_form.dart';
 
 class CreateGameScreen extends ConsumerStatefulWidget {
-  const CreateGameScreen({super.key});
+  const CreateGameScreen({super.key, this.initialMode = GameMode.hideAndSeek});
+
+  final GameMode initialMode;
 
   @override
   ConsumerState<CreateGameScreen> createState() => _CreateGameScreenState();
@@ -36,7 +38,7 @@ class _CreateGameScreenState extends ConsumerState<CreateGameScreen> {
     text: '${GameConfig.defaultRevealDurationSeconds}',
   );
 
-  GameMode _mode = GameMode.hideAndSeek;
+  late GameMode _mode = widget.initialMode;
   // Taunts are not built yet, so there is no toggle for this.
   final bool _tauntsEnabled = GameConfig.defaultTauntsEnabled;
   MapEditorResult? _mapResult;

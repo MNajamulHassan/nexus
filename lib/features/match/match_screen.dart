@@ -815,9 +815,9 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     _selfLastDrawnPosition = point;
     await glowManager.deleteAll();
     await iconManager.deleteAll();
-    // Your own marker is always cyan, regardless of role — only other
+    // Your own marker is always sky blue, regardless of role — only other
     // seekers (never you) are drawn as the red threat marker.
-    const color = NexusTheme.accent;
+    const color = NexusTheme.you;
     await _createNavMarker(
       glowManager,
       iconManager,
@@ -884,7 +884,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
       await _createGlowMarker(
         manager,
         PolygonService.toPoint(point),
-        NexusTheme.accent,
+        NexusTheme.hider,
         hollow: true,
         opacity: live ? 1 : 0.4,
       );
@@ -905,7 +905,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
       await _createGlowMarker(
         manager,
         PolygonService.toPoint(point),
-        NexusTheme.accent,
+        NexusTheme.hider,
         hollow: true,
       );
     }
@@ -933,7 +933,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     await manager.create(
       PolylineAnnotationOptions(
         geometry: line,
-        lineColor: NexusTheme.accent.toARGB32(),
+        lineColor: NexusTheme.hider.toARGB32(),
         lineWidth: 1.5,
         lineOpacity: live ? 0.7 : 0.3,
       ),
@@ -1318,7 +1318,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     return Stack(
       children: [
         MapWidget(
-          styleUri: MapStyleService.tactical,
+          styleUri: MapStyleService.game,
           viewport: CameraViewportState(
             center: center,
             zoom: MapStyleService.defaultZoom,
@@ -1906,9 +1906,9 @@ class _LegendPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // YOU is always the cyan arrow, matching the always-cyan self marker on
-    // the map — only other seekers are drawn as the red threat triangle.
-    const youColor = NexusTheme.accent;
+    // YOU is always the sky-blue arrow, matching the self marker on the
+    // map — only other seekers are drawn as the red threat triangle.
+    const youColor = NexusTheme.you;
     final youRoleLabel = switch (myRole) {
       'SEEKER' => 'SEEKER',
       'HIDER' => 'HIDER',
@@ -1920,7 +1920,7 @@ class _LegendPanel extends StatelessWidget {
     // accurate" duplicate: a seeker would see a red triangle twice).
     final otherRoleRow = myRole == 'SEEKER'
         ? _LegendRow(
-            swatch: _LegendRing(color: NexusTheme.accent),
+            swatch: _LegendRing(color: NexusTheme.hider),
             label: 'HIDER',
           )
         : _LegendRow(
