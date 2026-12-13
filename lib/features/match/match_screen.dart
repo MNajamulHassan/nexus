@@ -25,6 +25,7 @@ import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_error_state.dart';
 import '../../models/game.dart';
 import '../../models/game_config.dart';
+import 'last_pings.dart';
 
 class MatchScreen extends ConsumerStatefulWidget {
   const MatchScreen({super.key, required this.gameId});
@@ -55,6 +56,9 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
   List<GamePlayerRecord> _players = const [];
   List<GameZone> _zones = const [];
   List<HiderSighting> _sightings = const [];
+
+  /// Each hider's last reveal position, kept after the reveal closes.
+  Map<String, LastPing> _lastPings = const {};
   final Map<String, SeekerSighting> _seekerSightings = {};
   List<CatchCandidate> _catchCandidates = const [];
   Map<String, PlayerProfile> _profiles = const {};
@@ -95,6 +99,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
   PolylineAnnotationManager? _boundaryLineManager;
   CircleAnnotationManager? _boundaryNodeManager;
   PolylineAnnotationManager? _catchRadiusManager;
+  PolylineAnnotationManager? _pingRingManager;
   CircleAnnotationManager? _selfMarkerManager;
   PointAnnotationManager? _selfIconManager;
   CircleAnnotationManager? _hiderMarkerManager;
@@ -297,6 +302,9 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
 
     final userId = _userId;
     final mine = userId == null ? null : _lookup(players, userId);
+    if (mine?.isSeeker != true) {
+      _lastPings = const {};
+    }
     if (mine?.isHider != true) {
       // Stale leftovers from a hider stint that ended (role flipped to
       // SEEKER, or the match ended) — nothing keeps these fresh once we
@@ -314,6 +322,17 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
         }
         setState(() {
           _sightings = sightings;
+          _lastPings = updateLastPings(
+            _lastPings,
+            sightings,
+            _serverNow,
+            {
+              for (final p in _players)
+                if (p.isHider && p.status == 'ACTIVE') p.playerId,
+            },
+            // A full cycle: by then a newer reveal has replaced it.
+            Duration(seconds: game.revealIntervalSeconds),
+          );
           _catchCandidates = candidates;
           _visibilityNotice = null;
         });
@@ -607,6 +626,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
         .createCircleAnnotationManager();
     _catchRadiusManager = await map.annotations
         .createPolylineAnnotationManager();
+    _pingRingManager = await map.annotations.createPolylineAnnotationManager();
     _selfMarkerManager = await map.annotations.createCircleAnnotationManager();
     _selfIconManager = await map.annotations.createPointAnnotationManager();
     _hiderMarkerManager = await map.annotations.createCircleAnnotationManager();
@@ -725,6 +745,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     Point geometry,
     Color color, {
     bool hollow = false,
+    double opacity = 1,
   }) async {
     await manager.create(
       CircleAnnotationOptions(
@@ -732,19 +753,20 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
         circleColor: color.toARGB32(),
         circleRadius: 20,
         circleBlur: 1,
-        circleOpacity: 0.35,
+        circleOpacity: 0.35 * opacity,
       ),
     );
     await manager.create(
       CircleAnnotationOptions(
         geometry: geometry,
         circleColor: color.toARGB32(),
-        circleOpacity: hollow ? 0 : 1,
+        circleOpacity: hollow ? 0 : opacity,
         circleRadius: 8,
         circleStrokeColor: hollow
             ? color.toARGB32()
             : NexusTheme.textPrimary.toARGB32(),
         circleStrokeWidth: hollow ? 3 : 2,
+        circleStrokeOpacity: opacity,
       ),
     );
   }
@@ -842,9 +864,13 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
       return;
     }
     await manager.deleteAll();
+    await _pingRingManager?.deleteAll();
     final seen = <String>{};
     final stillTracked = <String>{};
-    for (final sighting in _sightings) {
+    final liveIds = {for (final s in _sightings) s.playerId};
+    for (final ping in _lastPings.values) {
+      final sighting = ping.sighting;
+      final live = liveIds.contains(sighting.playerId);
       seen.add(sighting.playerId);
       stillTracked.add(sighting.playerId);
       final point = _stableGeoPoint(
@@ -853,11 +879,14 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
         sighting.accuracyMeters,
       );
       _hiderLastDrawnPositions[sighting.playerId] = point;
+      // Live pings are bright; an old ping fades so it reads as "was here".
+      await _drawPingRing(point, sighting.accuracyMeters, live: live);
       await _createGlowMarker(
         manager,
         PolygonService.toPoint(point),
         NexusTheme.accent,
         hollow: true,
+        opacity: live ? 1 : 0.4,
       );
     }
     // A hider close enough to catch is visible too, even outside a reveal
@@ -881,6 +910,34 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
       );
     }
     _hiderLastDrawnPositions.removeWhere((id, _) => !stillTracked.contains(id));
+  }
+
+  /// Ring at the ping's GPS accuracy: the hider is somewhere inside it.
+  Future<void> _drawPingRing(
+    GeoPoint center,
+    double? accuracyMeters, {
+    required bool live,
+  }) async {
+    final manager = _pingRingManager;
+    if (manager == null || accuracyMeters == null) {
+      return;
+    }
+    final line = PolygonService.toLineString(
+      PolygonService.closedRing(
+        _geodesicCircle(center, math.max(accuracyMeters, 5).toDouble()),
+      ),
+    );
+    if (line == null) {
+      return;
+    }
+    await manager.create(
+      PolylineAnnotationOptions(
+        geometry: line,
+        lineColor: NexusTheme.accent.toARGB32(),
+        lineWidth: 1.5,
+        lineOpacity: live ? 0.7 : 0.3,
+      ),
+    );
   }
 
   /// One marker per current seeker — usually one (Hide & Seek), possibly
@@ -1305,6 +1362,11 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                               .where((p) => p.isHider && p.status == 'ACTIVE')
                               .length,
                           sightingsCount: _sightings.length,
+                          lastPingSeconds: _lastPings.isEmpty
+                              ? null
+                              : _lastPings.values
+                                    .map((p) => p.ageSeconds(_serverNow))
+                                    .reduce(math.min),
                           locationNotice: _locationNotice,
                           visibilityNotice: _visibilityNotice,
                         ),
@@ -1679,6 +1741,7 @@ class _BrandHud extends StatelessWidget {
     required this.revealSecondsLeft,
     required this.hidersRemaining,
     required this.sightingsCount,
+    required this.lastPingSeconds,
     required this.locationNotice,
     required this.visibilityNotice,
   });
@@ -1691,6 +1754,9 @@ class _BrandHud extends StatelessWidget {
   final int? revealSecondsLeft;
   final int hidersRemaining;
   final int sightingsCount;
+
+  /// Age of the freshest remembered ping, for the seeker between reveals.
+  final int? lastPingSeconds;
   final String? locationNotice;
   final String? visibilityNotice;
 
@@ -1786,6 +1852,17 @@ class _BrandHud extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               'Sightings: $sightingsCount',
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(fontSize: 12),
+            ),
+          ],
+          if (status == 'ACTIVE' &&
+              myRole == 'SEEKER' &&
+              !revealActive &&
+              lastPingSeconds != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Last ping ${_formatClock(lastPingSeconds!)} ago',
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(fontSize: 12),
             ),
