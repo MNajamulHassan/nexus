@@ -844,7 +844,11 @@ class _CompactAction extends StatelessWidget {
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(0, 40),
           padding: const EdgeInsets.symmetric(horizontal: 10),
-          textStyle: const TextStyle(fontSize: 12),
+          textStyle: const TextStyle(
+            fontFamily: NexusTheme.fontDisplay,
+            fontSize: 13,
+            fontWeight: FontWeight.w800,
+          ),
         ),
         onPressed: onPressed,
         icon: Icon(icon, size: 16, color: iconColor),
