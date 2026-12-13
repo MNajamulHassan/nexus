@@ -136,6 +136,10 @@ class _CreateGameScreenState extends ConsumerState<CreateGameScreen> {
         for (final zone in mapResult?.restrictedZones ?? const <GameZone>[])
           zone.polygon,
       ],
+      taskPolygons: [
+        for (final zone in mapResult?.taskZones ?? const <GameZone>[])
+          zone.polygon,
+      ],
     );
 
     if (error != null) {
@@ -161,6 +165,7 @@ class _CreateGameScreenState extends ConsumerState<CreateGameScreen> {
       restrictedPolygons: [
         for (final zone in mapResult.restrictedZones) zone.polygon,
       ],
+      taskPolygons: [for (final zone in mapResult.taskZones) zone.polygon],
     );
   }
 

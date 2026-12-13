@@ -26,6 +26,7 @@ import '../../core/widgets/app_error_state.dart';
 import '../../models/game.dart';
 import '../../models/game_config.dart';
 import 'last_pings.dart';
+import 'task_zones.dart';
 
 class MatchScreen extends ConsumerStatefulWidget {
   const MatchScreen({super.key, required this.gameId});
@@ -61,6 +62,14 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
   Map<String, LastPing> _lastPings = const {};
   final Map<String, SeekerSighting> _seekerSightings = {};
   List<CatchCandidate> _catchCandidates = const [];
+
+  /// TASK_COMPLETED events already seen. Null until the first fetch seeds
+  /// it, so tasks finished before this screen opened stay quiet.
+  Set<String>? _seenTaskEvents;
+  Set<String> _myFinishedTasks = const {};
+  String? _taskRunningZoneId;
+  DateTime? _taskDoneAt;
+  bool _taskBusy = false;
   Map<String, PlayerProfile> _profiles = const {};
   AppLocation? _myLocation;
   Point? _initialCenter;
@@ -200,6 +209,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
       _displayTicker = Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) {
           setState(() {});
+          _checkTaskHold();
         }
       });
       _syncTimer = Timer.periodic(const Duration(seconds: 3), (_) => _tick());
@@ -385,6 +395,130 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     unawaited(_redrawHiders());
     unawaited(_redrawSeekerMarkers());
     unawaited(_drawCatchRadius());
+    if (game.status == 'ACTIVE' &&
+        _zones.any((zone) => zone.type == ZoneType.task)) {
+      unawaited(_refreshTasks());
+    }
+  }
+
+  Future<void> _refreshTasks() async {
+    try {
+      final all = await ref
+          .read(gameRepositoryProvider)
+          .fetchTaskCompletions(widget.gameId);
+      if (!mounted) {
+        return;
+      }
+      final seen = _seenTaskEvents;
+      final fresh = seen == null
+          ? const <TaskCompletion>[]
+          : newCompletions(all, seen);
+      setState(() {
+        _seenTaskEvents = {for (final c in all) c.eventId};
+        _myFinishedTasks = {
+          for (final c in all)
+            if (c.playerId == _userId) c.zoneId,
+        };
+      });
+      if (fresh.isNotEmpty) {
+        final last = fresh.last;
+        final who = last.playerId == _userId
+            ? 'You'
+            : _profiles[last.playerId]?.displayName ?? 'A hider';
+        _showCatchBanner('$who finished ${last.zoneName ?? 'a task'}');
+      }
+    } catch (_) {
+      // The next tick retries; the alert only arrives a little late.
+    }
+  }
+
+  /// The unfinished task zone this hider is standing in, if any.
+  GameZone? get _openTaskZone {
+    final location = _myLocation;
+    if (location == null ||
+        _myPlayer?.isHider != true ||
+        _myPlayer?.status != 'ACTIVE' ||
+        _game?.status != 'ACTIVE') {
+      return null;
+    }
+    return openTaskZoneAt(
+      _zones,
+      GeoPoint(longitude: location.longitude, latitude: location.latitude),
+      _myFinishedTasks,
+    );
+  }
+
+  Future<void> _startTask(GameZone zone) async {
+    setState(() => _taskBusy = true);
+    try {
+      final hold = await ref
+          .read(gameRepositoryProvider)
+          .startTask(widget.gameId, zone.id);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _taskRunningZoneId = zone.id;
+        // +1 s so the server's own 20 s clock has surely run out.
+        _taskDoneAt = DateTime.now().add(hold + const Duration(seconds: 1));
+      });
+    } on LobbyException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _taskBusy = false);
+      }
+    }
+  }
+
+  /// Called every second: finishes a hold that ran its time, or drops one
+  /// the hider walked out of.
+  void _checkTaskHold() {
+    final zoneId = _taskRunningZoneId;
+    final doneAt = _taskDoneAt;
+    if (zoneId == null || doneAt == null || _taskBusy) {
+      return;
+    }
+    if (_openTaskZone?.id != zoneId) {
+      setState(() {
+        _taskRunningZoneId = null;
+        _taskDoneAt = null;
+      });
+      _showCatchBanner('You left the task zone - start again');
+      return;
+    }
+    if (!DateTime.now().isBefore(doneAt)) {
+      unawaited(_completeTask(zoneId));
+    }
+  }
+
+  Future<void> _completeTask(String zoneId) async {
+    setState(() => _taskBusy = true);
+    try {
+      await ref
+          .read(gameRepositoryProvider)
+          .completeTask(widget.gameId, zoneId);
+      if (mounted) {
+        setState(() => _myFinishedTasks = {..._myFinishedTasks, zoneId});
+      }
+    } on LobbyException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _taskBusy = false;
+          _taskRunningZoneId = null;
+          _taskDoneAt = null;
+        });
+      }
+    }
+    unawaited(_refreshTasks());
   }
 
   Future<void> _catchHider(String hiderId) async {
@@ -680,7 +814,11 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     for (final zone in _zones) {
       final vertices = zone.polygon.vertices;
       final isPlayable = zone.type == ZoneType.playable;
-      final color = isPlayable ? NexusTheme.accent : NexusTheme.restricted;
+      final color = switch (zone.type) {
+        ZoneType.playable => NexusTheme.accent,
+        ZoneType.restricted => NexusTheme.restricted,
+        ZoneType.task => NexusTheme.task,
+      };
       final outline = PolygonService.toLineString(
         PolygonService.closedRing(vertices),
       );
@@ -695,7 +833,12 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
           PolygonAnnotationOptions(
             geometry: fill,
             fillColor: color.toARGB32(),
-            fillOpacity: isPlayable ? 0.05 : 0.3,
+            fillOpacity: isPlayable
+                ? 0.05
+                : zone.type == ZoneType.task &&
+                      _myFinishedTasks.contains(zone.id)
+                ? 0.12
+                : 0.3,
             fillOutlineColor: color.toARGB32(),
           ),
         );
@@ -1462,6 +1605,23 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
               ],
             ),
           ),
+        if (_openTaskZone case final zone?)
+          Positioned(
+            left: 72,
+            right: 72,
+            bottom: insets.bottom + 16,
+            child: _TaskCard(
+              zoneName: zone.name ?? 'Task',
+              secondsLeft: zone.id == _taskRunningZoneId && _taskDoneAt != null
+                  ? math.max(
+                      0,
+                      _taskDoneAt!.difference(DateTime.now()).inSeconds,
+                    )
+                  : null,
+              busy: _taskBusy,
+              onStart: () => _startTask(zone),
+            ),
+          ),
         Positioned(
           left: 16,
           bottom: insets.bottom + 16,
@@ -1533,6 +1693,68 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
 
 /// Hold for ~5 continuous seconds to catch a nearby hider. Releasing early
 /// cancels the attempt; the server still validates the catch regardless.
+/// Shown to a hider standing in an unfinished task zone: start the hold,
+/// then a countdown while they stay inside.
+class _TaskCard extends StatelessWidget {
+  const _TaskCard({
+    required this.zoneName,
+    required this.secondsLeft,
+    required this.busy,
+    required this.onStart,
+  });
+
+  final String zoneName;
+
+  /// Null until the hold has started.
+  final int? secondsLeft;
+  final bool busy;
+  final VoidCallback onStart;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final left = secondsLeft;
+    return AppCard(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.flag, color: NexusTheme.warning, size: 20),
+              const SizedBox(width: 8),
+              Expanded(child: Text(zoneName, style: text.titleMedium)),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            left == null
+                ? 'Stay inside for 20 seconds to finish this task. '
+                      'Seekers are told when you do.'
+                : left > 0
+                ? 'Hold here... ${left}s'
+                : 'Finishing...',
+            style: text.bodySmall,
+          ),
+          const SizedBox(height: 8),
+          if (left == null)
+            FilledButton(
+              onPressed: busy ? null : onStart,
+              child: const Text('Start task'),
+            )
+          else
+            LinearProgressIndicator(
+              value: 1 - left / 21,
+              color: NexusTheme.task,
+              backgroundColor: NexusTheme.pocket,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _HoldToCatchButton extends StatefulWidget {
   const _HoldToCatchButton({
     super.key,

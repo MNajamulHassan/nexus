@@ -33,6 +33,7 @@ abstract final class NexusTheme {
   /// everywhere instead of ad hoc literals so each meaning keeps its hue.
   static const danger = Color(0xFFC8262B);
   static const restricted = Color(0xFF5B8DEF);
+  static const task = Color(0xFFFFB020); // sunflower: task zones, fills only
   static const success = Color(0xFF1B7F4C);
   static const warning = Color(0xFF9A5B00); // 5:1 on cream
 
