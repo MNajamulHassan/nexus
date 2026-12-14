@@ -12,6 +12,15 @@ void main() {
     expect(android.intervalDuration, const Duration(seconds: 3));
     expect(android.foregroundNotificationConfig, isNotNull);
     expect(android.accuracy, LocationAccuracy.high);
+    expect(android.forceLocationManager, isFalse);
+  });
+
+  test('after Google Location Accuracy is declined, tracking uses plain GPS', () {
+    final settings = LocationService.matchLocationSettings(
+      TargetPlatform.android,
+      gpsOnly: true,
+    ) as AndroidSettings;
+    expect(settings.forceLocationManager, isTrue);
   });
 
   test('other platforms fall back to plain high-accuracy settings', () {

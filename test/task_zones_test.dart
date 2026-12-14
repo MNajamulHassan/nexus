@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nexus/core/maps/map_models.dart';
-import 'package:nexus/core/maps/polygon_service.dart';
 import 'package:nexus/features/match/task_zones.dart';
 import 'package:nexus/models/game.dart';
 
@@ -46,23 +45,4 @@ void main() {
     expect(fresh.map((c) => c.eventId), ['b']);
   });
 
-  test('a task zone must sit inside the play area', () {
-    final playable = square('play', 0, 1);
-    expect(
-      PolygonService.validateForConfirm(
-        playable: playable,
-        restrictedZones: const [],
-        taskZones: [square('t', 0.2, 0.4)],
-      ),
-      isNull,
-    );
-    expect(
-      PolygonService.validateForConfirm(
-        playable: playable,
-        restrictedZones: const [],
-        taskZones: [square('t', 0.5, 1.5)],
-      ),
-      'Task zone 1 must sit inside the playable area.',
-    );
-  });
 }

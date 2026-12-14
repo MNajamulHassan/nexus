@@ -39,12 +39,10 @@ class MapEditorResult {
   const MapEditorResult({
     required this.playable,
     required this.restrictedZones,
-    this.taskZones = const [],
   });
 
   final GameZone playable;
   final List<GameZone> restrictedZones;
-  final List<GameZone> taskZones;
 }
 
-enum MapEditorMode { view, drawPlayableArea, drawRestrictedArea, drawTaskArea }
+enum MapEditorMode { view, drawPlayableArea, drawRestrictedArea }

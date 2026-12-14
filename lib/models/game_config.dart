@@ -14,7 +14,6 @@ class GameConfig {
     required this.tauntsEnabled,
     required this.playablePolygon,
     required this.restrictedPolygons,
-    this.taskPolygons = const [],
   });
 
   /// Blueprint starting values. Hiding/match lengths are not named in the
@@ -49,7 +48,6 @@ class GameConfig {
   final bool tauntsEnabled;
   final MapPolygon playablePolygon;
   final List<MapPolygon> restrictedPolygons;
-  final List<MapPolygon> taskPolygons;
 
   String get modeLabel => modeDisplayName(mode);
 
@@ -65,7 +63,6 @@ class GameConfig {
       revealDurationSeconds: revealDurationSeconds,
       playablePolygon: playablePolygon,
       restrictedPolygons: restrictedPolygons,
-      taskPolygons: taskPolygons,
     );
   }
 
@@ -101,7 +98,6 @@ class GameConfig {
     required int? revealDurationSeconds,
     required MapPolygon? playablePolygon,
     required List<MapPolygon> restrictedPolygons,
-    List<MapPolygon> taskPolygons = const [],
   }) {
     final settingsError = validateSettings(
       mode: mode,
@@ -122,7 +118,6 @@ class GameConfig {
     return PolygonService.validateForConfirm(
       playable: playablePolygon,
       restrictedZones: restrictedPolygons,
-      taskZones: taskPolygons,
     );
   }
 

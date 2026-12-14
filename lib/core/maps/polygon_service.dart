@@ -4,7 +4,6 @@ import 'map_models.dart';
 
 abstract final class PolygonService {
   static const minVertices = 3;
-  static const maxTaskZones = 10;
 
   static bool canComplete(List<GeoPoint> vertices) {
     return vertices.length >= minVertices;
@@ -108,7 +107,6 @@ abstract final class PolygonService {
   static String? validateForConfirm({
     required MapPolygon? playable,
     required List<MapPolygon> restrictedZones,
-    List<MapPolygon> taskZones = const [],
   }) {
     if (playable == null || !canComplete(playable.vertices)) {
       return 'Confirm Area needs a playable polygon with at least $minVertices points.';
@@ -126,39 +124,29 @@ abstract final class PolygonService {
       return 'Playable area geometry is invalid.';
     }
 
-    // Mirrors the server cap in replace_game_zones.
-    if (taskZones.length > maxTaskZones) {
-      return 'A match can have at most $maxTaskZones task zones.';
-    }
-
-    final innerZones = [
-      for (var i = 0; i < restrictedZones.length; i++)
-        ('Restricted zone ${i + 1}', restrictedZones[i]),
-      for (var i = 0; i < taskZones.length; i++)
-        ('Task zone ${i + 1}', taskZones[i]),
-    ];
-    for (final (label, zone) in innerZones) {
+    for (var index = 0; index < restrictedZones.length; index++) {
+      final zone = restrictedZones[index];
       if (!canComplete(zone.vertices)) {
-        return '$label needs at least $minVertices points.';
+        return 'Restricted zone ${index + 1} needs at least $minVertices points.';
       }
       if (_hasDuplicateConsecutive(zone.vertices)) {
-        return '$label has duplicate consecutive points.';
+        return 'Restricted zone ${index + 1} has duplicate consecutive points.';
       }
       if (selfIntersects(zone.vertices)) {
-        return '$label edges cross each other.';
+        return 'Restricted zone ${index + 1} edges cross each other.';
       }
 
-      final innerPolygon = toPolygon(zone.vertices);
-      if (innerPolygon == null) {
-        return '$label has invalid geometry.';
+      final restrictedPolygon = toPolygon(zone.vertices);
+      if (restrictedPolygon == null) {
+        return 'Restricted zone ${index + 1} has invalid geometry.';
       }
 
       try {
-        if (!booleanContains(playablePolygon, innerPolygon)) {
-          return '$label must sit inside the playable area.';
+        if (!booleanContains(playablePolygon, restrictedPolygon)) {
+          return 'Restricted zone ${index + 1} must sit inside the playable area.';
         }
       } catch (_) {
-        return 'Could not validate that ${label.toLowerCase()} is inside the playable area.';
+        return 'Could not validate that restricted zone ${index + 1} is inside the playable area.';
       }
     }
 

@@ -16,6 +16,47 @@ class LocationService {
     timeLimit: Duration(seconds: 20),
   );
 
+  /// Declining Google's "Location Accuracy" prompt makes the fused provider
+  /// report location as off even with GPS on. Once that happens we use the
+  /// plain GPS LocationManager for the rest of the session.
+  static bool _gpsOnly = false;
+
+  static final _gpsOnlySettings = AndroidSettings(
+    accuracy: LocationAccuracy.high,
+    timeLimit: const Duration(seconds: 20),
+    forceLocationManager: true,
+  );
+
+  /// Whether a "location is off" error is really the declined prompt: on
+  /// Android, with the device's location switch actually on.
+  Future<bool> _shouldFallBackToGps() async =>
+      !_gpsOnly &&
+      defaultTargetPlatform == TargetPlatform.android &&
+      await permissions.isServiceEnabled();
+
+  Future<Position> _currentPosition() async {
+    try {
+      return await Geolocator.getCurrentPosition(
+        locationSettings: _gpsOnly ? _gpsOnlySettings : _locationSettings,
+      );
+    } on LocationServiceDisabledException catch (error) {
+      return _retryWithGps(error);
+    } on TimeoutException catch (error) {
+      // After the prompt is declined, Google's provider can also just stay
+      // silent until the time limit instead of reporting location as off.
+      return _retryWithGps(error);
+    }
+  }
+
+  /// Retries once on plain GPS, or rethrows [error] when that can't help.
+  Future<Position> _retryWithGps(Exception error) async {
+    if (!await _shouldFallBackToGps()) {
+      throw error;
+    }
+    _gpsOnly = true;
+    return Geolocator.getCurrentPosition(locationSettings: _gpsOnlySettings);
+  }
+
   Future<LocationResult> getCurrentLocation() async {
     try {
       final serviceEnabled = await permissions.isServiceEnabled();
@@ -52,9 +93,7 @@ class LocationService {
         );
       }
 
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: _locationSettings,
-      );
+      final position = await _currentPosition();
       final precision = await _readPrecision();
 
       return LocationFix(_toAppLocation(position, precision));
@@ -138,32 +177,56 @@ class LocationService {
       );
     }
 
-    final stream = Geolocator.getPositionStream(
-      locationSettings: matchLocationSettings(defaultTargetPlatform),
-    );
-    yield* stream
-        .map<LocationResult>(
-          (position) => LocationFix(_toAppLocation(position, precision)),
-        )
-        // Errors (GPS switched off, permission revoked mid-match) become a
-        // LocationError value instead of an unhandled async error.
-        .transform(
-          StreamTransformer<LocationResult, LocationResult>.fromHandlers(
-            handleError: (error, stackTrace, sink) {
-              sink.add(_streamError(error));
-            },
-          ),
-        );
+    while (true) {
+      final gpsOnly = _gpsOnly;
+      final stream = Geolocator.getPositionStream(
+        locationSettings: matchLocationSettings(
+          defaultTargetPlatform,
+          gpsOnly: gpsOnly,
+        ),
+      );
+      var restartWithGps = false;
+      await for (final result
+          in stream
+              .map<LocationResult>(
+                (position) => LocationFix(_toAppLocation(position, precision)),
+              )
+              // Errors (GPS switched off, permission revoked mid-match)
+              // become a LocationError value instead of an unhandled error.
+              .transform(
+                StreamTransformer<LocationResult, LocationResult>.fromHandlers(
+                  handleError: (error, stackTrace, sink) {
+                    sink.add(_streamError(error));
+                  },
+                ),
+              )) {
+        if (result is LocationError &&
+            result.kind == LocationErrorKind.servicesDisabled &&
+            await _shouldFallBackToGps()) {
+          _gpsOnly = true;
+          restartWithGps = true;
+          break;
+        }
+        yield result;
+      }
+      if (!restartWithGps) {
+        return;
+      }
+    }
   }
 
   /// Match-time location settings. On Android a foreground service keeps
   /// GPS running while the screen is off or the app is in a pocket, and a
   /// fixed 3s interval (no distance filter) means a stationary player still
   /// produces genuinely fresh fixes instead of relying on re-sent old ones.
-  static LocationSettings matchLocationSettings(TargetPlatform platform) {
+  static LocationSettings matchLocationSettings(
+    TargetPlatform platform, {
+    bool gpsOnly = false,
+  }) {
     if (platform == TargetPlatform.android) {
       return AndroidSettings(
         accuracy: LocationAccuracy.high,
+        forceLocationManager: gpsOnly,
         distanceFilter: 0,
         intervalDuration: const Duration(seconds: 3),
         foregroundNotificationConfig: const ForegroundNotificationConfig(

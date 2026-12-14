@@ -327,6 +327,12 @@ abstract final class NexusTheme {
         ),
         behavior: SnackBarBehavior.floating,
       ),
+      floatingActionButtonTheme: const FloatingActionButtonThemeData(
+        backgroundColor: surface,
+        foregroundColor: textPrimary,
+        elevation: 2,
+        shape: CircleBorder(side: BorderSide(color: hairline, width: 1.5)),
+      ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected) ? surface : dimText,

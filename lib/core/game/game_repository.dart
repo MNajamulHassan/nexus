@@ -594,6 +594,22 @@ class GameRepository {
     }
   }
 
+  /// The other hiders still in play, for a hider's own map. The server
+  /// returns nothing to anyone who isn't an active hider.
+  Future<Map<String, GeoPoint>> fetchHiderTeammates(String gameId) async {
+    final rows = await _client.rpc(
+      'fetch_hider_teammates',
+      params: {'p_game_id': gameId},
+    );
+    return {
+      for (final row in rows as List<dynamic>)
+        row['player_id'] as String: GeoPoint(
+          latitude: (row['latitude'] as num).toDouble(),
+          longitude: (row['longitude'] as num).toDouble(),
+        ),
+    };
+  }
+
   /// Every current seeker visible to a hider — usually one (Hide & Seek),
   /// possibly several (Infected, once more than one player has role
   /// SEEKER).
@@ -730,15 +746,6 @@ class GameRepository {
           'name': 'Restricted ${i + 1}',
           'geometry': PolygonService.toGeoJsonPolygon(
             config.restrictedPolygons[i].vertices,
-          ),
-          'rules': <String, dynamic>{},
-        },
-      for (var i = 0; i < config.taskPolygons.length; i++)
-        {
-          'type': 'TASK',
-          'name': 'Task ${i + 1}',
-          'geometry': PolygonService.toGeoJsonPolygon(
-            config.taskPolygons[i].vertices,
           ),
           'rules': <String, dynamic>{},
         },

@@ -61,6 +61,8 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
   /// Each hider's last reveal position, kept after the reveal closes.
   Map<String, LastPing> _lastPings = const {};
   final Map<String, SeekerSighting> _seekerSightings = {};
+  // Other hiders still in play, shown to a hider as dots.
+  Map<String, GeoPoint> _teammates = const {};
   List<CatchCandidate> _catchCandidates = const [];
 
   /// TASK_COMPLETED events already seen. Null until the first fetch seeds
@@ -384,6 +386,19 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
       if (mounted) {
         setState(() => _visibilityNotice = '$error');
       }
+    }
+    if (mine?.isHider == true &&
+        (game.status == 'HIDING_PHASE' || game.status == 'ACTIVE')) {
+      try {
+        final teammates = await repo.fetchHiderTeammates(widget.gameId);
+        if (mounted) {
+          setState(() => _teammates = teammates);
+        }
+      } catch (_) {
+        // Keep the last positions; the next tick retries.
+      }
+    } else if (_teammates.isNotEmpty) {
+      setState(() => _teammates = const {});
     }
     final myLocation = _myLocation;
     if (myLocation != null) {
@@ -1053,6 +1068,13 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
       );
     }
     _hiderLastDrawnPositions.removeWhere((id, _) => !stillTracked.contains(id));
+    for (final point in _teammates.values) {
+      await _createGlowMarker(
+        manager,
+        PolygonService.toPoint(point),
+        NexusTheme.hider,
+      );
+    }
   }
 
   /// Ring at the ping's GPS accuracy: the hider is somewhere inside it.
@@ -2200,6 +2222,18 @@ class _LegendPanel extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           otherRoleRow,
+          if (myRole == 'HIDER') ...[
+            const SizedBox(height: 6),
+            const _LegendRow(
+              swatch: _LegendDot(color: NexusTheme.hider),
+              label: 'OTHER HIDERS',
+            ),
+          ],
+          const SizedBox(height: 6),
+          const _LegendRow(
+            swatch: _LegendDot(color: NexusTheme.task),
+            label: 'TASK ZONE',
+          ),
           const SizedBox(height: 6),
           _LegendRow(
             swatch: _LegendOutlineSquare(color: NexusTheme.accent),
@@ -2321,6 +2355,22 @@ class _LegendRing extends StatelessWidget {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         border: Border.all(color: color, width: 2),
+      ),
+    );
+  }
+}
+
+class _LegendDot extends StatelessWidget {
+  const _LegendDot({required this.color});
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: color,
+        border: Border.all(color: NexusTheme.textPrimary, width: 1.5),
       ),
     );
   }

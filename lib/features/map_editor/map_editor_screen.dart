@@ -36,7 +36,6 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
   final List<GeoPoint> _draftVertices = [];
   MapPolygon? _playable;
   final List<MapPolygon> _restricted = [];
-  final List<MapPolygon> _tasks = [];
   String? _selectedRestrictedId;
   int _nextId = 1;
 
@@ -53,17 +52,20 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
     if (initial != null) {
       _playable = initial.playable.polygon;
       _restricted.addAll([for (final z in initial.restrictedZones) z.polygon]);
-      _tasks.addAll([for (final z in initial.taskZones) z.polygon]);
       // Keep new ids clear of the restored ones.
-      for (final p in [_playable!, ..._restricted, ..._tasks]) {
+      for (final p in [_playable!, ..._restricted]) {
         final n = int.tryParse(p.id.split('-').last) ?? 0;
         if (n >= _nextId) {
           _nextId = n + 1;
         }
       }
     }
+    if (initial == null) {
+      // A new map always starts with the play area, so start drawing it.
+      _mode = MapEditorMode.drawPlayableArea;
+    }
     _status = initial == null
-        ? 'Tap "Playable", then tap the map to outline where the game is played.'
+        ? 'Tap the map to outline where the game is played.'
         : 'Editing your saved area.';
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadLocation();
@@ -171,9 +173,9 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
     );
 
     if (_mode == MapEditorMode.view) {
-      // Tap a restricted or task zone to select it (last drawn wins on
-      // overlap); tap elsewhere to clear the selection.
-      final hit = [..._restricted, ..._tasks].reversed
+      // Tap a restricted zone to select it (last drawn wins on overlap);
+      // tap elsewhere to clear the selection.
+      final hit = _restricted.reversed
           .where((z) => PolygonService.containsPoint(z.vertices, point))
           .firstOrNull;
       if (hit != null) {
@@ -289,22 +291,6 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
       );
     }
 
-    for (final zone in _tasks) {
-      final geometry = PolygonService.toPolygon(zone.vertices);
-      if (geometry == null) {
-        continue;
-      }
-      final selected = zone.id == _selectedRestrictedId;
-      await polygons.create(
-        PolygonAnnotationOptions(
-          geometry: geometry,
-          fillColor: NexusTheme.task.toARGB32(),
-          fillOpacity: selected ? 0.6 : 0.4,
-          fillOutlineColor: NexusTheme.textPrimary.toARGB32(),
-        ),
-      );
-    }
-
     if (_draftVertices.length >= 2) {
       final line = PolygonService.toLineString(_draftVertices);
       if (line != null) {
@@ -332,11 +318,9 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
   }
 
   Color get _draftColor {
-    return switch (_mode) {
-      MapEditorMode.drawRestrictedArea => NexusTheme.restricted,
-      MapEditorMode.drawTaskArea => NexusTheme.task,
-      _ => NexusTheme.accent,
-    };
+    return _mode == MapEditorMode.drawRestrictedArea
+        ? NexusTheme.restricted
+        : NexusTheme.accent;
   }
 
   void _startPlayable() {
@@ -365,18 +349,6 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
     _redrawAnnotations();
   }
 
-  void _startTask() {
-    setState(() {
-      _mode = MapEditorMode.drawTaskArea;
-      _draftVertices.clear();
-      _selectedRestrictedId = null;
-      _status =
-          'Tap the map to outline a task zone. Hiders must stand in it for '
-          '20 seconds to finish the task.';
-    });
-    _redrawAnnotations();
-  }
-
   void _completeDraft() {
     if (!PolygonService.canComplete(_draftVertices)) {
       setState(() {
@@ -386,11 +358,9 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
     }
 
     final polygon = MapPolygon(
-      id: _newId(switch (_mode) {
-        MapEditorMode.drawRestrictedArea => 'restricted',
-        MapEditorMode.drawTaskArea => 'task',
-        _ => 'playable',
-      }),
+      id: _newId(
+        _mode == MapEditorMode.drawRestrictedArea ? 'restricted' : 'playable',
+      ),
       vertices: List<GeoPoint>.from(_draftVertices),
     );
 
@@ -398,9 +368,6 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
       if (_mode == MapEditorMode.drawRestrictedArea) {
         _restricted.add(polygon);
         _status = 'Restricted zone added. ${_restricted.length} total.';
-      } else if (_mode == MapEditorMode.drawTaskArea) {
-        _tasks.add(polygon);
-        _status = 'Task zone added. ${_tasks.length} total.';
       } else {
         _playable = polygon;
         _status = 'Playable area completed.';
@@ -475,9 +442,8 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
 
     setState(() {
       _restricted.removeWhere((zone) => zone.id == id);
-      _tasks.removeWhere((zone) => zone.id == id);
       _selectedRestrictedId = null;
-      _status = 'Zone deleted.';
+      _status = 'Restricted zone deleted.';
     });
     _redrawAnnotations();
   }
@@ -486,7 +452,7 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
     setState(() {
       _selectedRestrictedId = id;
       _mode = MapEditorMode.view;
-      _status = 'Zone selected.';
+      _status = 'Restricted zone selected.';
     });
     _redrawAnnotations();
   }
@@ -495,7 +461,6 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
     final error = PolygonService.validateForConfirm(
       playable: _playable,
       restrictedZones: _restricted,
-      taskZones: _tasks,
     );
     if (error != null) {
       setState(() {
@@ -521,15 +486,6 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
             name: 'Restricted ${i + 1}',
           ),
       ],
-      taskZones: [
-        for (var i = 0; i < _tasks.length; i++)
-          GameZone(
-            id: _tasks[i].id,
-            type: ZoneType.task,
-            polygon: _tasks[i],
-            name: 'Task ${i + 1}',
-          ),
-      ],
     );
 
     if (!mounted) {
@@ -548,7 +504,6 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
       MapEditorMode.view => 'View',
       MapEditorMode.drawPlayableArea => 'Draw playable area',
       MapEditorMode.drawRestrictedArea => 'Draw restricted area',
-      MapEditorMode.drawTaskArea => 'Draw task zone',
     };
   }
 
@@ -665,11 +620,9 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
           hasRestricted: _restricted.isNotEmpty,
           canConfirm: _canConfirm,
           restricted: _restricted,
-          tasks: _tasks,
           selectedRestrictedId: _selectedRestrictedId,
           onDrawPlayable: _startPlayable,
           onAddRestricted: _startRestricted,
-          onAddTask: _startTask,
           onComplete: _completeDraft,
           onUndo: _undoLastPoint,
           onCancel: _cancelDrawing,
@@ -708,7 +661,6 @@ Widget buildEditorControlsForTest({String? status}) {
     selectedRestrictedId: null,
     onDrawPlayable: () {},
     onAddRestricted: () {},
-    onAddTask: () {},
     onComplete: () {},
     onUndo: () {},
     onCancel: () {},
@@ -729,11 +681,9 @@ class _EditorControls extends StatelessWidget {
     required this.hasRestricted,
     required this.canConfirm,
     required this.restricted,
-    this.tasks = const [],
     required this.selectedRestrictedId,
     required this.onDrawPlayable,
     required this.onAddRestricted,
-    required this.onAddTask,
     required this.onComplete,
     required this.onUndo,
     required this.onCancel,
@@ -751,11 +701,9 @@ class _EditorControls extends StatelessWidget {
   final bool hasRestricted;
   final bool canConfirm;
   final List<MapPolygon> restricted;
-  final List<MapPolygon> tasks;
   final String? selectedRestrictedId;
   final VoidCallback onDrawPlayable;
   final VoidCallback onAddRestricted;
-  final VoidCallback onAddTask;
   final VoidCallback onComplete;
   final VoidCallback onUndo;
   final VoidCallback onCancel;
@@ -823,12 +771,6 @@ class _EditorControls extends StatelessWidget {
                         onPressed: isDrawing ? null : onAddRestricted,
                       ),
                       _CompactAction(
-                        icon: Icons.flag_outlined,
-                        iconColor: NexusTheme.warning,
-                        label: 'Task',
-                        onPressed: isDrawing ? null : onAddTask,
-                      ),
-                      _CompactAction(
                         icon: Icons.check,
                         label: 'Complete',
                         onPressed: isDrawing && canComplete ? onComplete : null,
@@ -864,15 +806,6 @@ class _EditorControls extends StatelessWidget {
                             selected: restricted[i].id == selectedRestrictedId,
                             onSelected: (_) =>
                                 onSelectRestricted(restricted[i].id),
-                          ),
-                        ),
-                      for (var i = 0; i < tasks.length; i++)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: ChoiceChip(
-                            label: Text('Task ${i + 1}'),
-                            selected: tasks[i].id == selectedRestrictedId,
-                            onSelected: (_) => onSelectRestricted(tasks[i].id),
                           ),
                         ),
                     ],
