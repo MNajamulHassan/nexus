@@ -102,48 +102,7 @@ class HomeScreen extends ConsumerWidget {
               ),
               const SizedBox(height: 16),
             ],
-            _BigAction(
-              title: 'Create Game',
-              subtitle: 'Draw a play area, invite friends',
-              onTap: () => context.push('/create-game'),
-            ),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: () => context.push('/join-game'),
-              icon: const Icon(Icons.key_outlined),
-              label: const Text('Join Game'),
-            ),
-            const SizedBox(height: 12),
-            if (displayName != null)
-              Row(
-                children: [
-                  Expanded(
-                    child: Text.rich(
-                      TextSpan(
-                        text: 'Playing as ',
-                        style: text.bodyMedium?.copyWith(
-                          color: NexusTheme.dimText,
-                        ),
-                        children: [
-                          TextSpan(
-                            text: displayName,
-                            style: text.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  TextButton.icon(
-                    onPressed: () => context.push('/choose-name'),
-                    icon: const Icon(Icons.edit_outlined, size: 18),
-                    label: const Text('Edit Name'),
-                  ),
-                ],
-              ),
-            const SizedBox(height: 20),
-            Text('Pick a mode', style: text.titleLarge),
+            Text('Start a game', style: text.titleLarge),
             const SizedBox(height: 12),
             GridView.count(
               crossAxisCount: 2,
@@ -178,6 +137,41 @@ class HomeScreen extends ConsumerWidget {
                 ),
               ],
             ),
+            const SizedBox(height: 20),
+            OutlinedButton.icon(
+              onPressed: () => context.push('/join-game'),
+              icon: const Icon(Icons.key_outlined),
+              label: const Text('Join Game'),
+            ),
+            const SizedBox(height: 12),
+            if (displayName != null)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(
+                        text: 'Playing as ',
+                        style: text.bodyMedium?.copyWith(
+                          color: NexusTheme.dimText,
+                        ),
+                        children: [
+                          TextSpan(
+                            text: displayName,
+                            style: text.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => context.push('/choose-name'),
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    label: const Text('Edit Name'),
+                  ),
+                ],
+              ),
           ],
         ),
       ),
@@ -185,93 +179,18 @@ class HomeScreen extends ConsumerWidget {
   }
 }
 
-/// Round red-orange badge with a pin, outlined in ink like the line art.
+/// The MANHUNT logo (radar pin C+).
 class _LogoMark extends StatelessWidget {
   const _LogoMark();
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 44,
-      height: 44,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: NexusTheme.brand,
-        border: Border.all(color: NexusTheme.textPrimary, width: 2.5),
-      ),
-      child: const Icon(Icons.location_on, color: Colors.white, size: 24),
-    );
-  }
-}
-
-/// The big chunky call to action at the top of Home.
-class _BigAction extends StatelessWidget {
-  const _BigAction({
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
-
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return Material(
-      color: NexusTheme.brand,
-      shape: const ChunkyBorder(
-        lip: NexusTheme.accent,
-        radius: NexusTheme.cardRadius,
-        lipHeight: 6,
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 18, 18, 24),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: text.titleLarge?.copyWith(
-                        color: Colors.white,
-                        fontSize: 24,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: text.bodyMedium?.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                width: 52,
-                height: 52,
-                decoration: const BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white,
-                ),
-                child: const Icon(
-                  Icons.play_arrow_rounded,
-                  color: NexusTheme.brand,
-                  size: 34,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    // Rendered from assets/brand/logo_c_plus.svg.
+    return Image.asset(
+      'assets/brand/logo.png',
+      width: 52,
+      height: 52,
+      semanticLabel: 'MANHUNT logo',
     );
   }
 }
