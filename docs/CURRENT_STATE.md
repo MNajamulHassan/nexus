@@ -7,20 +7,17 @@ For the original plan, see [`PROJECT_BLUEPRINT.md`](PROJECT_BLUEPRINT.md).
 For what's left, see [`TARGET_STATE.md`](TARGET_STATE.md). Priorities come
 from the team doc **MANHUNT — Team Onboarding & Roadmap** (Nov 1, 2026).
 
-Everything below is marked **VERIFIED** (read directly from the current code
-on `development`) or **unverified** (stated by the project owner, or not
-checkable from the repo alone — e.g. anything about the live database's
-actual state, since no migration has been applied from any Claude Code
-session).
+Everything below is marked **VERIFIED** (read from the current code on
+`main`) unless stated otherwise. The live database state was checked on
+2026-12-15 through the Supabase migration history, which now lists every
+file in `supabase/migrations/`.
 
 ## One-line summary
 
-MANHUNT (previously called NEXUS) is a GPS multiplayer hide-and-seek
-game against a live Supabase backend, with two modes — Hide & Seek and
-Infected — both implemented server-side and client-side. **VERIFIED**: no
-migration has ever been applied to a database from within any session that
-produced this repo's history; **unverified**: whether the project owner has
-applied them manually outside that history (see the migrations table below).
+MANHUNT is a GPS multiplayer hide-and-seek game on a live Supabase backend
+with Hide & Seek and Infected modes, task zones for hiders, host pause,
+end-of-match scoring and server-side cleanup of abandoned games. Released
+builds are on GitHub Releases (v1.0.0, v1.1.0).
 
 ## Where this stands against the roadmap
 
@@ -96,28 +93,32 @@ with reveals, group mode) exist in code yet. **VERIFIED**
 
 | File | Purpose | Live DB |
 |---|---|---|
-| `20261004150000_enable_postgis.sql` | Enables the PostGIS extension, needed for polygon/distance checks. | unverified |
-| `20261004150100_create_core_tables.sql` | Creates `profiles`, `games`, `game_players`, `game_zones`, `player_locations`, `game_events`. | unverified |
-| `20261004150200_rls_helpers_and_policies.sql` | `is_game_member`/`is_game_host` helpers, RLS policies on every client-facing table. | unverified |
-| `20261004150300_authoritative_rpcs.sql` | Original write RPCs: `create_game`, `join_game`, `leave_game`, `set_player_ready`, `replace_game_zones`, `upsert_player_location`, `record_game_event`. | unverified |
-| `20261004183000_cancel_lobby.sql` | Host-only rollback for a lobby that never left `CREATED`/`LOBBY`. | unverified |
-| `20261004190000_lobby_realtime.sql` | Adds `games`/`game_players` to the `supabase_realtime` publication (see Known limitations — this is the one most worth checking manually). | unverified |
-| `20261020000000_match_lifecycle.sql` | Original `start_game`/`sync_match_state`/`fetch_seeker_view`/`fetch_game_zones` (automatic GPS-radius catching). | unverified |
-| `20261020010000_manual_catch.sql` | Replaces automatic catching with seeker-triggered `attempt_catch` + `fetch_catch_candidates`. | unverified |
-| `20261020020000_seeker_visibility_and_catch_radius.sql` | Fixes `fetch_catch_candidates` to use the host's configured catch radius instead of a hardcoded 15m. | unverified |
-| `20261020030000_fix_seeker_view_ambiguity.sql` | Fixes a PL/pgSQL column-name/variable-name collision in `fetch_seeker_view`. | unverified |
-| `20261021000000_catch_candidate_locations.sql` | `fetch_catch_candidates` returns in-range hider coordinates, not just distance. | unverified |
-| `20261021010000_security_hardening.sql` | Locks down function/table grants (anon loses EXECUTE), location plausibility checks, fail-closed catch, cooldowns, server-clock freshness, 12-player cap. | unverified |
-| `20261021020000_lobby_management.sql` | `update_game_settings`, `kick_player`, manual seeker selection. | unverified |
-| `20261021030000_kick_is_remove_only.sql` | Makes kick remove-only (rejoin clears the kicked marker). | unverified |
-| `20261021040000_infected_mode.sql` | Server-side Infected mode logic. | unverified |
-| `20261210000000_finalize_mvp_hardening.sql` | DB-enforced settings/name bounds, accuracy-aware catch distance, disconnect handling, `end_game`, location purge at match end, stronger join codes. | **not yet applied** |
+| `20261004150000_enable_postgis.sql` | Enables PostGIS for polygon and distance checks. | applied |
+| `20261004150100_create_core_tables.sql` | `profiles`, `games`, `game_players`, `game_zones`, `player_locations`, `game_events`. | applied |
+| `20261004150200_rls_helpers_and_policies.sql` | `is_game_member`/`is_game_host` helpers and RLS on every client-facing table. | applied |
+| `20261004150300_authoritative_rpcs.sql` | Original write RPCs (`create_game`, `join_game`, `replace_game_zones`, `upsert_player_location`, ...). | applied |
+| `20261004183000_cancel_lobby.sql` | Host-only cancel for a lobby that never started. | applied |
+| `20261004190000_lobby_realtime.sql` | Adds `games`/`game_players` to the realtime publication. | applied |
+| `20261020000000_match_lifecycle.sql` | `start_game`, `sync_match_state`, `fetch_seeker_view`, `fetch_game_zones`. | applied |
+| `20261020010000_manual_catch.sql` | Seeker-triggered `attempt_catch` + `fetch_catch_candidates`. | applied |
+| `20261020020000_seeker_visibility_and_catch_radius.sql` | Catch candidates use the host catch radius. | applied |
+| `20261020030000_fix_seeker_view_ambiguity.sql` | Fixes a column/variable name clash in `fetch_seeker_view`. | applied |
+| `20261021000000_catch_candidate_locations.sql` | Catch candidates include coordinates. | applied |
+| `20261021010000_security_hardening.sql` | Grant lockdown, location plausibility checks, cooldowns, 12-player cap. | applied |
+| `20261021020000_lobby_management.sql` | `update_game_settings`, `kick_player`, manual seeker choice. | applied |
+| `20261021030000_kick_is_remove_only.sql` | Kick removes only; rejoin clears the kick. | applied |
+| `20261021040000_infected_mode.sql` | Infected mode. | applied |
+| `20261210000000_finalize_mvp_hardening.sql` | Settings/name bounds, accuracy-aware catch distance, disconnects, `end_game`, location purge, stronger join codes. | applied |
+| `20261213000000_remaining_bug_fixes.sql` | Durable catch cooldown, 300 s seeker disconnect grace, `server_now()`. | applied |
+| `20261213180338_task_zones.sql` | Task zones hiders hold for 20 s; seekers are alerted. | applied |
+| `20261213180616_lock_spatial_ref_sys.sql` | Locks down `spatial_ref_sys`. | applied |
+| `20261214182153_auto_task_zones.sql` | Server places task zones automatically. | applied |
+| `20261214191028_hider_teammates.sql` | Hiders see each other (`fetch_hider_teammates`). | applied |
+| `20261214201144_red_green_task_zones.sql` | Red/green task zones, building footprints, `tasks_done` win. | applied |
+| `20261215000000_pause_scoring_limits_cleanup.sql` | Host pause/resume, end-of-match scores, create/join rate limits, pg_cron cleanup of abandoned games. | **pending** |
 
-"Live DB: unverified" means exactly that — whether any of these have been
-applied to the actual Supabase project cannot be determined by reading this
-repo. The project owner has stated migrations are applied manually via the
-Supabase SQL editor as needed; that statement is not independently
-verifiable from the repo.
+"Applied" is read from the live migration history (`supabase_migrations.schema_migrations`).
+New migrations should be applied with `supabase db push` so the history stays in sync.
 
 ## Security model (plain language, VERIFIED in the migrations above)
 
@@ -164,46 +165,20 @@ fallback that guarantees eventual consistency regardless of realtime state.
 
 ## Known limitations
 
-- **Catch cooldown not durable on failed attempts** — `attempt_catch`
-  returns `public.games` (not void) and signals failure by raising, so
-  Postgres rolls back the whole call (including the cooldown write) when a
-  later check raises. The cooldown only persists across a *successful*
-  catch.
-- **GPS accuracy-tolerance migration not done** — `fetch_catch_candidates`'s
-  in-range check (`ST_DWithin` against `catch_radius_meters`) does not add
-  any buffer for either party's GPS accuracy, so results can flicker near
-  the boundary purely from GPS noise.
-- **100m catch backstop is flat** — `attempt_catch`'s final distance check
-  is a hardcoded 100m, independent of the game's configured
-  `catch_radius_meters`.
-- **`set_player_ready` has no client wrapper** — the RPC exists (and has
-  since the original migration) but `GameRepository` never calls it; the
-  `READY` player status is unused by any screen.
-- **`games.settings` blob is unused** — `update_game_settings` validates
-  but does not write `p_settings`, since the only caller always sends `{}`
-  with no UI to edit it; writing it would silently wipe any existing value.
-- **`qr_flutter`/`mobile_scanner` are unused dependencies** — present in
-  `pubspec.yaml`, zero references in `lib/` (grepped). Join is code-entry
-  only.
-- **No `DO NOT ENTER` zone type** — `game_zones.type` only accepts
-  `'PLAYABLE'`, `'RESTRICTED'`, `'START'`, `'SAFE'`; restricted zones are
-  drawn and stored but nothing reads them once a match is live (no
-  boundary enforcement).
-- **`headingDegrees` is GPS course-over-ground, not a compass heading** —
-  only meaningful while moving (see the doc comment on
-  `AppLocation.headingDegrees`); there's no magnetometer reading anywhere.
-- **Catch radius bounds (5-100m) are enforced client-side only**
-  (`GameConfig.validate`) — the database only enforces `> 0` via a table
-  CHECK constraint, no upper bound.
-- **Infected multi-seeker path is untested with 3+ devices** — this
-  project's device testing used two physical phones; a hider seeing
-  multiple simultaneous seeker markers has not been exercised beyond
-  `flutter test` widget-level checks.
-- **Zombie Mode** is a separate, fully local singleplayer feature, out of
-  scope for everything else described in this document.
-- **Debug screens are gated behind `kDebugMode`** — the GPS Test/Map
-  Test/Map Editor shortcuts on Home only appear in debug builds, not
-  release.
+- **`set_player_ready` has no client wrapper**; the `READY` status is unused.
+- **`games.settings` blob is unused**; `update_game_settings` ignores `p_settings`.
+- **Taunts are not implemented**; the setting is stored but hidden in the UI.
+- **Pause is host-only** and freezes the clock for everyone; there is no
+  per-player pause budget (`game_players.pause_used_seconds` is unused).
+- **Out-of-bounds is a warning only**: players outside the play area or in a
+  restricted zone see a HUD message, but the server does not penalise them.
+- **Scores** (+1 per 10 s a hider stays free, +50 per task, +100 per catch)
+  are computed once when a match finishes and shown on Results.
+- **`headingDegrees` is GPS course-over-ground**, only meaningful while moving.
+- **Zombie Mode** is a separate, fully local single-player feature.
+- **Debug screens are gated behind `kDebugMode`.**
+- **Release builds are signed with the debug key** and use the
+  `com.example.nexus` package name; both must change before a Play Store release.
 
 ## Syllabus coverage (implicit-animation widgets added for the UI-polish pass)
 

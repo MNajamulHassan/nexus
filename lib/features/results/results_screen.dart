@@ -106,8 +106,8 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
     // host-ended match or a no-seeker finish from a timeout.
     final bool? seekerWon = switch (_reason) {
       'all_caught' || 'all_infected' => true,
-      'timeout' || 'no_seekers' => false,
-      'host_ended' => null,
+      'timeout' || 'no_seekers' || 'tasks_done' => false,
+      'host_ended' || 'abandoned' => null,
       _ => hidersRemaining == 0,
     };
     final userId = ref.watch(playerIdentityProvider).value?.userId;
@@ -130,6 +130,8 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
     final subtitle = switch (_reason) {
       'host_ended' => 'The host ended the match early.',
       'no_seekers' => 'No seeker was left in the match.',
+      'tasks_done' => 'The hiders finished their tasks.',
+      'abandoned' => 'Everyone left before the match ended.',
       _ when seekerWon == true =>
         anyDisconnected
             ? 'No hiders are left in the match.'
@@ -216,6 +218,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
         Text('Seeker', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
         _PlayerTile(
+          score: seeker.score,
           name: _profiles[seeker.playerId]?.displayName ?? 'Player',
           subtitle: switch (seekerWon) {
             true => 'Caught everyone',
@@ -235,6 +238,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: _PlayerTile(
+            score: hider.score,
             name: _profiles[hider.playerId]?.displayName ?? 'Player',
             subtitle: hider.caughtAt != null
                 ? 'Caught after ${_formatDuration(_survivedSeconds(hider, activeAt, endedAt))}'
@@ -276,6 +280,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: _PlayerTile(
+            score: seeker.score,
             name: _profiles[seeker.playerId]?.displayName ?? 'Player',
             subtitle: seeker.caughtAt == null
                 ? 'Original seeker'
@@ -295,6 +300,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: _PlayerTile(
+            score: hider.score,
             name: _profiles[hider.playerId]?.displayName ?? 'Player',
             subtitle: hider.isDisconnected
                 ? 'Disconnected'
@@ -333,11 +339,13 @@ class _PlayerTile extends StatelessWidget {
     required this.name,
     required this.subtitle,
     required this.icon,
+    this.score,
   });
 
   final String name;
   final String subtitle;
   final IconData icon;
+  final int? score;
 
   @override
   Widget build(BuildContext context) {
@@ -347,6 +355,12 @@ class _PlayerTile extends StatelessWidget {
         leading: Icon(icon, color: NexusTheme.accent),
         title: Text(name),
         subtitle: Text(subtitle),
+        trailing: score == null
+            ? null
+            : Text(
+                '$score pts',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
       ),
     );
   }

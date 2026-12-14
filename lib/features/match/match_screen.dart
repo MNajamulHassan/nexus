@@ -51,6 +51,26 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
   /// Device time corrected to the server clock (started_at etc. are server
   /// timestamps).
   DateTime get _serverNow => DateTime.now().add(_clockOffset);
+
+  /// Match clock: frozen at the pause moment while the host has paused.
+  DateTime get _matchNow => _game?.pausedAt ?? _serverNow;
+
+  /// Inputs each map layer was last drawn from; a tick that changes nothing
+  /// skips the delete-and-recreate (and its flicker).
+  final Map<String, String> _drawnFrom = {};
+
+  /// True when [layer]'s inputs differ from its last draw.
+  bool _layerChanged(String layer, Object inputs) {
+    final key = inputs.toString();
+    if (_drawnFrom[layer] == key) {
+      return false;
+    }
+    _drawnFrom[layer] = key;
+    return true;
+  }
+
+  String? _boundsNotice;
+  bool _pausing = false;
   String? _visibilityNotice;
 
   GameRecord? _game;
@@ -314,6 +334,14 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
 
     final userId = _userId;
     final mine = userId == null ? null : _lookup(players, userId);
+    // Started now so it runs alongside the role-specific fetches below.
+    final teammatesFuture =
+        mine?.isHider == true &&
+            (game.status == 'HIDING_PHASE' || game.status == 'ACTIVE')
+        ? repo
+              .fetchHiderTeammates(widget.gameId)
+              .then<Map<String, GeoPoint>?>((v) => v, onError: (_) => null)
+        : null;
     if (mine?.isSeeker != true) {
       _lastPings = const {};
     }
@@ -327,8 +355,10 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     }
     try {
       if (mine?.isSeeker == true && game.status == 'ACTIVE') {
-        final sightings = await repo.fetchSeekerView(widget.gameId);
-        final candidates = await repo.fetchCatchCandidates(widget.gameId);
+        final (sightings, candidates) = await (
+          repo.fetchSeekerView(widget.gameId),
+          repo.fetchCatchCandidates(widget.gameId),
+        ).wait;
         if (!mounted) {
           return;
         }
@@ -387,15 +417,11 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
         setState(() => _visibilityNotice = '$error');
       }
     }
-    if (mine?.isHider == true &&
-        (game.status == 'HIDING_PHASE' || game.status == 'ACTIVE')) {
-      try {
-        final teammates = await repo.fetchHiderTeammates(widget.gameId);
-        if (mounted) {
-          setState(() => _teammates = teammates);
-        }
-      } catch (_) {
-        // Keep the last positions; the next tick retries.
+    if (teammatesFuture != null) {
+      // Null on failure: keep the last positions; the next tick retries.
+      final teammates = await teammatesFuture;
+      if (teammates != null && mounted) {
+        setState(() => _teammates = teammates);
       }
     } else if (_teammates.isNotEmpty) {
       setState(() => _teammates = const {});
@@ -546,6 +572,47 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     return userId != null && _game?.hostId == userId;
   }
 
+  /// Null when the player is inside the play area and outside every
+  /// restricted zone.
+  String? _outOfBoundsMessage(AppLocation location) {
+    final here = GeoPoint(
+      longitude: location.longitude,
+      latitude: location.latitude,
+    );
+    for (final zone in _zones) {
+      final inside = PolygonService.containsPoint(zone.polygon.vertices, here);
+      if (zone.type == ZoneType.playable && !inside) {
+        return 'You are outside the play area. Head back inside.';
+      }
+      if (zone.type == ZoneType.restricted && inside) {
+        return 'You are in an out-of-bounds zone. Move out of it.';
+      }
+    }
+    return null;
+  }
+
+  Future<void> _togglePause() async {
+    final paused = _game?.isPaused == true;
+    setState(() => _pausing = true);
+    try {
+      final game = await ref
+          .read(gameRepositoryProvider)
+          .setPaused(widget.gameId, paused: !paused);
+      if (mounted) {
+        setState(() => _game = game);
+      }
+    } on LobbyException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _pausing = false);
+      }
+    }
+  }
+
   Future<void> _confirmEndMatch() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -654,6 +721,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                       'Move to open sky — you are not being tracked.'
                 : null;
             _locationErrorKind = null;
+            _boundsNotice = _outOfBoundsMessage(location);
             _initialCenter ??= point;
           });
           unawaited(_showSelfMarker(location));
@@ -778,6 +846,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     _pingRingManager = await map.annotations.createPolylineAnnotationManager();
     _selfMarkerManager = await map.annotations.createCircleAnnotationManager();
     _selfIconManager = await map.annotations.createPointAnnotationManager();
+    _drawnFrom.clear();
     _hiderMarkerManager = await map.annotations.createCircleAnnotationManager();
     _seekerMarkerManager = await map.annotations
         .createCircleAnnotationManager();
@@ -1021,6 +1090,15 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     if (manager == null) {
       return;
     }
+    if (!_layerChanged('hiders', [
+      for (final p in _lastPings.values)
+        '${p.sighting.playerId}${p.sighting.latitude}${p.sighting.longitude}${_sightings.any((s) => s.playerId == p.sighting.playerId)}',
+      for (final c in _catchCandidates)
+        '${c.hiderId}${c.latitude}${c.longitude}',
+      _teammates,
+    ])) {
+      return;
+    }
     await manager.deleteAll();
     await _pingRingManager?.deleteAll();
     final seen = <String>{};
@@ -1113,6 +1191,12 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     if (glowManager == null || iconManager == null) {
       return;
     }
+    if (!_layerChanged('seekers', [
+      for (final s in _seekerSightings.values)
+        '${s.seekerId}${s.latitude}${s.longitude}',
+    ])) {
+      return;
+    }
     await glowManager.deleteAll();
     await iconManager.deleteAll();
     final stillTracked = <String>{};
@@ -1142,9 +1226,18 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     if (manager == null) {
       return;
     }
-    await manager.deleteAll();
     final location = _myLocation;
     final game = _game;
+    if (!_layerChanged('catchRadius', [
+      location?.latitude,
+      location?.longitude,
+      game?.status,
+      game?.catchRadiusMeters,
+      _myPlayer?.isSeeker,
+    ])) {
+      return;
+    }
+    await manager.deleteAll();
     if (location == null ||
         game == null ||
         game.status != 'ACTIVE' ||
@@ -1283,7 +1376,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     if (game == null || activeAt == null) {
       return false;
     }
-    final elapsed = _serverNow.difference(activeAt).inSeconds;
+    final elapsed = _matchNow.difference(activeAt).inSeconds;
     if (elapsed < 0) {
       return false;
     }
@@ -1339,7 +1432,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     if (game == null || activeAt == null || game.status != 'ACTIVE') {
       return null;
     }
-    final elapsed = _serverNow.difference(activeAt).inSeconds;
+    final elapsed = _matchNow.difference(activeAt).inSeconds;
     if (elapsed < 0) {
       return null;
     }
@@ -1358,7 +1451,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     if (target == null) {
       return 0;
     }
-    final remaining = target.difference(_serverNow).inSeconds;
+    final remaining = target.difference(_matchNow).inSeconds;
     return remaining < 0 ? 0 : remaining;
   }
 
@@ -1532,7 +1625,9 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                               : _lastPings.values
                                     .map((p) => p.ageSeconds(_serverNow))
                                     .reduce(math.min),
-                          locationNotice: _locationNotice,
+                          locationNotice: _game?.isPaused == true
+                              ? 'Paused by the host. Timers are frozen.'
+                              : _boundsNotice ?? _locationNotice,
                           visibilityNotice: _visibilityNotice,
                         ),
                       ),
@@ -1651,6 +1746,16 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (_isHost) ...[
+                _GlassSquareButton(
+                  icon: _game?.isPaused == true
+                      ? Icons.play_arrow_rounded
+                      : Icons.pause_rounded,
+                  tooltip: _game?.isPaused == true
+                      ? 'Resume match'
+                      : 'Pause match',
+                  onPressed: _pausing ? null : _togglePause,
+                ),
+                const SizedBox(height: 10),
                 _GlassSquareButton(
                   icon: Icons.stop_circle_outlined,
                   tooltip: 'End match',

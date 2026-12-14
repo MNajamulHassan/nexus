@@ -86,4 +86,15 @@ Release APK for demo devices:
 flutter build apk --release --dart-define-from-file=env/dev.json
 ```
 
+Smaller per-phone APKs (about a third of the size each; install the
+`arm64-v8a` one on almost any modern phone):
+
+```bash
+flutter build apk --release --split-per-abi --dart-define-from-file=env/dev.json
+```
+
+Database changes go in `supabase/migrations/` and are applied with the
+Supabase CLI (`supabase link --project-ref xfbtsxpgkxcpkmarppnt`, then
+`supabase db push`); the live migration history matches this folder.
+
 

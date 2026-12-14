@@ -1,0 +1,7 @@
+# Supabase CLI project config. Link once with
+#   supabase link --project-ref xfbtsxpgkxcpkmarppnt
+# then apply new migrations with `supabase db push` instead of the SQL editor.
+project_id = "nexus"
+
+[db]
+major_version = 17
