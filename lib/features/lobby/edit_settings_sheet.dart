@@ -172,8 +172,6 @@ class _EditSettingsSheetState extends ConsumerState<EditSettingsSheet> {
               ),
               const SizedBox(height: 16),
               GameSettingsForm(
-                mode: _mode,
-                onModeChanged: (mode) => setState(() => _mode = mode),
                 matchDurationController: _matchDuration,
                 hidingDurationController: _hidingDuration,
                 catchRadiusController: _catchRadius,

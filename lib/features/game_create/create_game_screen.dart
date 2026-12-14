@@ -38,7 +38,7 @@ class _CreateGameScreenState extends ConsumerState<CreateGameScreen> {
     text: '${GameConfig.defaultRevealDurationSeconds}',
   );
 
-  late GameMode _mode = widget.initialMode;
+  late final GameMode _mode = widget.initialMode;
   // Taunts are not built yet, so there is no toggle for this.
   final bool _tauntsEnabled = GameConfig.defaultTauntsEnabled;
   MapEditorResult? _mapResult;
@@ -136,10 +136,6 @@ class _CreateGameScreenState extends ConsumerState<CreateGameScreen> {
         for (final zone in mapResult?.restrictedZones ?? const <GameZone>[])
           zone.polygon,
       ],
-      taskPolygons: [
-        for (final zone in mapResult?.taskZones ?? const <GameZone>[])
-          zone.polygon,
-      ],
     );
 
     if (error != null) {
@@ -165,7 +161,6 @@ class _CreateGameScreenState extends ConsumerState<CreateGameScreen> {
       restrictedPolygons: [
         for (final zone in mapResult.restrictedZones) zone.polygon,
       ],
-      taskPolygons: [for (final zone in mapResult.taskZones) zone.polygon],
     );
   }
 
@@ -182,13 +177,13 @@ class _CreateGameScreenState extends ConsumerState<CreateGameScreen> {
     final mapResult = _mapResult;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Create Game')),
+      appBar: AppBar(
+        title: Text('New ${GameConfig.modeDisplayName(_mode)} game'),
+      ),
       body: ListView(
         padding: NexusTheme.pagePadding,
         children: [
           GameSettingsForm(
-            mode: _mode,
-            onModeChanged: (mode) => setState(() => _mode = mode),
             matchDurationController: _matchDuration,
             hidingDurationController: _hidingDuration,
             catchRadiusController: _catchRadius,

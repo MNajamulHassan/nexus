@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nexus/app/app.dart';
@@ -31,12 +32,20 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('MANHUNT'), findsOneWidget);
-    expect(find.textContaining('Tester', findRichText: true), findsOneWidget);
-    expect(find.text('Edit Name'), findsOneWidget);
-    expect(find.text('Create Game'), findsOneWidget);
-    expect(find.text('Join Game'), findsOneWidget);
-    expect(find.bySemanticsLabel('Zombie Mode (Solo)'), findsOneWidget);
+    expect(find.text('Start a game'), findsOneWidget);
     expect(find.text('HIDE & SEEK'), findsOneWidget);
+    expect(find.bySemanticsLabel('Zombie Mode (Solo)'), findsOneWidget);
+
+    // Join Game and the name row sit below the mode tiles.
+    await tester.scrollUntilVisible(
+      find.text('Edit Name'),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.textContaining('Tester', findRichText: true), findsOneWidget);
+    expect(find.text('Join Game'), findsOneWidget);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 2000));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('Debug tools'));
     await tester.pumpAndSettle();

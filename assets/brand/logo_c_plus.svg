@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">
+<!-- MANHUNT logo C+: radar pin. Source of truth for app and launcher icons. -->
+<rect x="1.5" y="1.5" width="157" height="157" rx="32" fill="#FF5A36" stroke="#1E2140" stroke-width="3"/>
+<path d="M80,130 C66,108 40,92 40,64 A40,40 0 1 1 120,64 C120,92 94,108 80,130 Z" fill="#2BC4A4" stroke="#1E2140" stroke-width="4" stroke-linejoin="round"/>
+<g fill="none" stroke="#1E2140" stroke-width="1.5" stroke-opacity="0.45"><path d="M40,64 H120"/><path d="M80,24 V104"/></g>
+<g fill="none" stroke="#1E2140" stroke-width="2.5"><circle cx="80" cy="64" r="30"/><circle cx="80" cy="64" r="17"/></g>
+<path d="M80,64 L60,29.36 A40,40 0 0 1 83.49,24.15 Z" fill="#FFFFFF" fill-opacity="0.18"/>
+<path d="M80,64 L83.49,24.15 A40,40 0 0 1 100,29.36 Z" fill="#FFFFFF" fill-opacity="0.35"/>
+<path d="M80,64 L100,29.36 A40,40 0 0 1 110.64,38.29 Z" fill="#FFFFFF" fill-opacity="0.6"/>
+<path d="M80,64 L110.64,38.29" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+<circle cx="97.4" cy="43.3" r="10" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+<circle cx="97.4" cy="43.3" r="6" fill="#7A58EA" stroke="#1E2140" stroke-width="3"/>
+<path d="M80,130 C66,108 40,92 40,64 A40,40 0 1 1 120,64 C120,92 94,108 80,130 Z" fill="none" stroke="#1E2140" stroke-width="4" stroke-linejoin="round"/>
+<polygon points="0,-13 10,10 0,5 -10,10" transform="translate(80,64) rotate(40)" fill="#FF5A36" stroke="#1E2140" stroke-width="3" stroke-linejoin="round"/>
+</svg>
