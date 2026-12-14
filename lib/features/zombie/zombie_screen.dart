@@ -14,6 +14,7 @@ import '../../core/maps/map_models.dart';
 import '../../core/maps/map_style_service.dart';
 import '../../core/maps/polygon_service.dart';
 import '../../core/widgets/app_card.dart';
+import '../../core/widgets/radar_loader.dart';
 import 'zombie_models.dart';
 
 /// Singleplayer outdoor mode: walk from your current position to a
@@ -460,7 +461,7 @@ class _ZombieScreenState extends ConsumerState<ZombieScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const CircularProgressIndicator(),
+              const RadarLoader(),
               const SizedBox(height: 16),
               Text(_locationNotice ?? 'Waiting for GPS…'),
             ],

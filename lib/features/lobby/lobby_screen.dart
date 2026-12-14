@@ -15,6 +15,7 @@ import '../../core/game/lobby_controller.dart';
 import '../../core/widgets/app_busy_button.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_error_state.dart';
+import '../../core/widgets/radar_loader.dart';
 import '../../models/game.dart';
 import '../../models/game_config.dart';
 import '../game_create/game_settings_form.dart';
@@ -98,7 +99,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
           ],
         ),
         body: lobby.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
+          loading: () => const Center(child: RadarLoader()),
           error: (error, _) => AppErrorState(
             message: error.toString(),
             onRetry: () => ref
