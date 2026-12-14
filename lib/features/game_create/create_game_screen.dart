@@ -161,6 +161,7 @@ class _CreateGameScreenState extends ConsumerState<CreateGameScreen> {
       restrictedPolygons: [
         for (final zone in mapResult.restrictedZones) zone.polygon,
       ],
+      buildings: mapResult.buildings,
     );
   }
 

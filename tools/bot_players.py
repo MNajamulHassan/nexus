@@ -29,7 +29,7 @@ NAMES = ["Ayesha", "Bilal", "Zara", "Hamza", "Sana", "Omar"]
 TICK = 3.0  # seconds between location reports, same as the app
 HIDER_SPEED, SEEKER_SPEED = 1.6, 2.4  # m/s, well under the server's 12 m/s cap
 
-chase = True  # --no-chase: the seeker wanders instead of hunting bots
+chase = True  # --no-chase: the seeker wanders and never catches anyone
 positions = {}  # player_id -> (lat, lon), shared so the seeker bot can chase
 lock = threading.Lock()
 
@@ -110,6 +110,7 @@ class Bot(threading.Thread):
                 c = (sum(p[0] for p in ring) / len(ring), sum(p[1] for p in ring) / len(ring))
                 self.tasks.append({"id": z["id"], "name": z["name"], "center": c, "ring": ring})
         random.shuffle(self.tasks)
+        self.next_zone_check = 0
 
     def random_spot(self):
         lats, lons = [p[0] for p in self.play], [p[1] for p in self.play]
@@ -190,6 +191,11 @@ class Bot(threading.Thread):
             self.log(f"finished {zone['name']}" if not (res or {}).get("error") else f"task failed: {res['error']}")
             self.tasks.remove(zone)
             return None
+        if status == "ACTIVE" and self.tasks and time.time() >= self.next_zone_check:
+            # Zones another player finished disappear; drop them, keep our order.
+            live = {z["id"] for z in rpc(self.token, "fetch_game_zones", p_game_id=self.game_id)}
+            self.tasks = [t for t in self.tasks if t["id"] in live]
+            self.next_zone_check = time.time() + 10
         if status == "ACTIVE" and self.tasks:
             zone = self.tasks[0]
             self.pos = step(self.pos, zone["center"], HIDER_SPEED * TICK)
@@ -211,7 +217,7 @@ class Bot(threading.Thread):
     def seeker_turn(self, status):
         if status != "ACTIVE":
             return  # seekers wait at the start during the hiding phase
-        for c in rpc(self.token, "fetch_catch_candidates", p_game_id=self.game_id) or []:
+        for c in (rpc(self.token, "fetch_catch_candidates", p_game_id=self.game_id) or []) if chase else []:
             try:
                 rpc(self.token, "attempt_catch", p_game_id=self.game_id, p_hider_id=c["hider_id"])
                 self.log(f"caught a hider {c['distance_meters']:.0f} m away")
@@ -234,7 +240,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("code", help="the lobby's 6-character join code")
     ap.add_argument("--bots", type=int, default=3)
-    ap.add_argument("--no-chase", action="store_true", help="seeker wanders instead of hunting")
+    ap.add_argument("--no-chase", action="store_true", help="seeker wanders and never catches anyone")
     args = ap.parse_args()
     global chase
     chase = not args.no_chase

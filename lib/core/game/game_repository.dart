@@ -587,6 +587,7 @@ class GameRepository {
             playerId: row['player_id'] as String?,
             zoneId: (row['payload'] as Map)['zone_id'] as String,
             zoneName: (row['payload'] as Map)['zone_name'] as String?,
+            color: (row['payload'] as Map)['color'] as String?,
           ),
       ];
     } catch (error) {
@@ -701,6 +702,7 @@ class GameRepository {
             type: type,
             polygon: MapPolygon(id: map['id'] as String, vertices: vertices),
             name: map['name'] as String?,
+            color: map['color'] as String?,
           ),
         );
       }
@@ -748,6 +750,12 @@ class GameRepository {
             config.restrictedPolygons[i].vertices,
           ),
           'rules': <String, dynamic>{},
+        },
+      // Not stored as zones: the server only uses them to place task zones.
+      for (final outline in config.buildings)
+        {
+          'type': 'BUILDING',
+          'geometry': PolygonService.toGeoJsonPolygon(outline),
         },
     ];
   }

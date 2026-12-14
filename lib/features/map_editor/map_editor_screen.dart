@@ -42,6 +42,7 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
   CircleAnnotationManager? _userMarkerManager;
   CircleAnnotationManager? _vertexManager;
   PolylineAnnotationManager? _lineManager;
+  MapboxMap? _map;
   PolygonAnnotationManager? _polygonManager;
   CircleAnnotation? _userMarker;
 
@@ -151,6 +152,7 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
   }
 
   Future<void> _onMapCreated(MapboxMap map) async {
+    _map = map;
     map.addInteraction(TapInteraction.onMap(_onMapTapped));
 
     _polygonManager = await map.annotations.createPolygonAnnotationManager();
@@ -486,6 +488,7 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
             name: 'Restricted ${i + 1}',
           ),
       ],
+      buildings: await _buildingsNear(playable.vertices),
     );
 
     if (!mounted) {
@@ -494,6 +497,44 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
 
     if (mounted) {
       context.pop(result);
+    }
+  }
+
+  /// Outlines of buildings in the map tiles loaded around the play area.
+  /// shortcut: only tiles on screen are loaded, so buildings outside the view
+  /// are missed; fine while hosts draw the area in one view.
+  Future<List<List<GeoPoint>>> _buildingsNear(List<GeoPoint> area) async {
+    final map = _map;
+    if (map == null) {
+      return const [];
+    }
+    final lngs = [for (final p in area) p.longitude];
+    final lats = [for (final p in area) p.latitude];
+    final west = lngs.reduce((a, b) => a < b ? a : b);
+    final east = lngs.reduce((a, b) => a > b ? a : b);
+    final south = lats.reduce((a, b) => a < b ? a : b);
+    final north = lats.reduce((a, b) => a > b ? a : b);
+    try {
+      final features = await map.querySourceFeatures(
+        'composite',
+        SourceQueryOptions(sourceLayerIds: ['building'], filter: 'true'),
+      );
+      return [
+        for (final feature in features)
+          ...buildingOutlines(feature?.queriedFeature.feature['geometry'])
+              .where(
+                (ring) => ring.any(
+                  (p) =>
+                      p.longitude >= west &&
+                      p.longitude <= east &&
+                      p.latitude >= south &&
+                      p.latitude <= north,
+                ),
+              ),
+      ];
+    } catch (_) {
+      // No building data: zones are still placed, just without this check.
+      return const [];
     }
   }
 

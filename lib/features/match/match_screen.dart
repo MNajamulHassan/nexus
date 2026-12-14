@@ -23,6 +23,7 @@ import '../../core/maps/map_style_service.dart';
 import '../../core/maps/polygon_service.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_error_state.dart';
+import '../../core/widgets/radar_loader.dart';
 import '../../models/game.dart';
 import '../../models/game_config.dart';
 import 'last_pings.dart';
@@ -68,7 +69,13 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
   /// TASK_COMPLETED events already seen. Null until the first fetch seeds
   /// it, so tasks finished before this screen opened stay quiet.
   Set<String>? _seenTaskEvents;
-  Set<String> _myFinishedTasks = const {};
+  /// Task zones the team has finished; they vanish from the map.
+  Set<String> _doneTasks = const {};
+  bool _redTaskDone = false;
+
+  /// The role the zones were last loaded for: green zones are for hiders
+  /// only, so an infected hider turned seeker loads them again.
+  String? _zonesRole;
   String? _taskRunningZoneId;
   DateTime? _taskDoneAt;
   bool _taskBusy = false;
@@ -400,6 +407,10 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     } else if (_teammates.isNotEmpty) {
       setState(() => _teammates = const {});
     }
+    if (mine != null && mine.role != _zonesRole) {
+      _zonesRole = mine.role;
+      unawaited(_reloadZones());
+    }
     final myLocation = _myLocation;
     if (myLocation != null) {
       // Role (and therefore marker colour / catch-radius visibility) may
@@ -410,9 +421,23 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     unawaited(_redrawHiders());
     unawaited(_redrawSeekerMarkers());
     unawaited(_drawCatchRadius());
-    if (game.status == 'ACTIVE' &&
-        _zones.any((zone) => zone.type == ZoneType.task)) {
+    if (game.status == 'ACTIVE' && game.tasksRequired != null) {
       unawaited(_refreshTasks());
+    }
+  }
+
+  Future<void> _reloadZones() async {
+    try {
+      final zones = await ref.read(gameRepositoryProvider).fetchZones(
+        widget.gameId,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() => _zones = zones);
+      await _drawZones();
+    } catch (_) {
+      // The old zones stay up; the next completion or role change retries.
     }
   }
 
@@ -430,21 +455,34 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
           : newCompletions(all, seen);
       setState(() {
         _seenTaskEvents = {for (final c in all) c.eventId};
-        _myFinishedTasks = {
-          for (final c in all)
-            if (c.playerId == _userId) c.zoneId,
-        };
+        _doneTasks = {for (final c in all) c.zoneId};
+        _redTaskDone = all.any((c) => c.color == 'red');
       });
       if (fresh.isNotEmpty) {
         final last = fresh.last;
         final who = last.playerId == _userId
             ? 'You'
             : _profiles[last.playerId]?.displayName ?? 'A hider';
-        _showCatchBanner('$who finished ${last.zoneName ?? 'a task'}');
+        final required = _game?.tasksRequired;
+        _showCatchBanner(
+          '$who finished ${last.zoneName ?? 'a task'}'
+          '${required == null ? '' : ' · ${all.length}/$required'}',
+        );
+        unawaited(_reloadZones());
       }
     } catch (_) {
       // The next tick retries; the alert only arrives a little late.
     }
+  }
+
+  String? get _taskProgress {
+    final required = _game?.tasksRequired;
+    if (required == null) {
+      return null;
+    }
+    final done = _doneTasks.length;
+    return 'Tasks $done/$required'
+        '${_redTaskDone ? '' : ' · a red one still needed'}';
   }
 
   /// The unfinished task zone this hider is standing in, if any.
@@ -459,7 +497,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     return openTaskZoneAt(
       _zones,
       GeoPoint(longitude: location.longitude, latitude: location.latitude),
-      _myFinishedTasks,
+      _doneTasks,
     );
   }
 
@@ -517,7 +555,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
           .read(gameRepositoryProvider)
           .completeTask(widget.gameId, zoneId);
       if (mounted) {
-        setState(() => _myFinishedTasks = {..._myFinishedTasks, zoneId});
+        setState(() => _doneTasks = {..._doneTasks, zoneId});
       }
     } on LobbyException catch (error) {
       if (mounted) {
@@ -832,7 +870,8 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
       final color = switch (zone.type) {
         ZoneType.playable => NexusTheme.accent,
         ZoneType.restricted => NexusTheme.restricted,
-        ZoneType.task => NexusTheme.task,
+        ZoneType.task =>
+          zone.isRedTask ? NexusTheme.taskRed : NexusTheme.taskGreen,
       };
       final outline = PolygonService.toLineString(
         PolygonService.closedRing(vertices),
@@ -851,7 +890,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
             fillOpacity: isPlayable
                 ? 0.05
                 : zone.type == ZoneType.task &&
-                      _myFinishedTasks.contains(zone.id)
+                      _doneTasks.contains(zone.id)
                 ? 0.12
                 : 0.3,
             fillOutlineColor: color.toARGB32(),
@@ -1411,7 +1450,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
 
   Widget _buildBody() {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: RadarLoader());
     }
     final error = _error;
     if (error != null) {
@@ -1437,7 +1476,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const CircularProgressIndicator(),
+              const RadarLoader(),
               const SizedBox(height: 16),
               Text(
                 _locationNotice ?? 'Waiting for GPS…',
@@ -1534,6 +1573,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                                     .reduce(math.min),
                           locationNotice: _locationNotice,
                           visibilityNotice: _visibilityNotice,
+                          taskProgress: _taskProgress,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -1988,7 +2028,11 @@ class _BrandHud extends StatelessWidget {
     required this.lastPingSeconds,
     required this.locationNotice,
     required this.visibilityNotice,
+    this.taskProgress,
   });
+
+  /// e.g. "Tasks 2/5 · a red one still needed".
+  final String? taskProgress;
 
   final GameRecord? game;
   final String? myRole;
@@ -2111,6 +2155,18 @@ class _BrandHud extends StatelessWidget {
                   ?.copyWith(fontSize: 12),
             ),
           ],
+          if (taskProgress != null &&
+              status == 'ACTIVE' &&
+              !eliminated) ...[
+            const SizedBox(height: 4),
+            Text(
+              taskProgress!,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
           if (visibilityNotice != null) ...[
             const SizedBox(height: 4),
             Text(
@@ -2231,9 +2287,18 @@ class _LegendPanel extends StatelessWidget {
           ],
           const SizedBox(height: 6),
           const _LegendRow(
-            swatch: _LegendDot(color: NexusTheme.task),
-            label: 'TASK ZONE',
+            swatch: _LegendDot(color: NexusTheme.taskRed),
+            label: 'RED TASK',
+            sublabel: 'SEEKERS SEE IT',
           ),
+          if (myRole == 'HIDER') ...[
+            const SizedBox(height: 6),
+            const _LegendRow(
+              swatch: _LegendDot(color: NexusTheme.taskGreen),
+              label: 'GREEN TASK',
+              sublabel: 'HIDERS ONLY',
+            ),
+          ],
           const SizedBox(height: 6),
           _LegendRow(
             swatch: _LegendOutlineSquare(color: NexusTheme.accent),

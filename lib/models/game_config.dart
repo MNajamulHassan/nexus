@@ -14,6 +14,7 @@ class GameConfig {
     required this.tauntsEnabled,
     required this.playablePolygon,
     required this.restrictedPolygons,
+    this.buildings = const [],
   });
 
   /// Blueprint starting values. Hiding/match lengths are not named in the
@@ -48,6 +49,7 @@ class GameConfig {
   final bool tauntsEnabled;
   final MapPolygon playablePolygon;
   final List<MapPolygon> restrictedPolygons;
+  final List<List<GeoPoint>> buildings;
 
   String get modeLabel => modeDisplayName(mode);
 

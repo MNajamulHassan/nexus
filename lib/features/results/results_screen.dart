@@ -8,6 +8,7 @@ import '../../core/auth/identity_providers.dart';
 import '../../core/game/game_providers.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_error_state.dart';
+import '../../core/widgets/radar_loader.dart';
 import '../../models/game.dart';
 import '../../models/game_config.dart';
 
@@ -77,7 +78,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
 
   Widget _buildBody(BuildContext context) {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: RadarLoader());
     }
     final error = _error;
     if (error != null) {
@@ -106,7 +107,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
     // host-ended match or a no-seeker finish from a timeout.
     final bool? seekerWon = switch (_reason) {
       'all_caught' || 'all_infected' => true,
-      'timeout' || 'no_seekers' => false,
+      'timeout' || 'no_seekers' || 'tasks_done' => false,
       'host_ended' => null,
       _ => hidersRemaining == 0,
     };
@@ -130,6 +131,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
     final subtitle = switch (_reason) {
       'host_ended' => 'The host ended the match early.',
       'no_seekers' => 'No seeker was left in the match.',
+      'tasks_done' => 'The hiders finished their tasks.',
       _ when seekerWon == true =>
         anyDisconnected
             ? 'No hiders are left in the match.'
