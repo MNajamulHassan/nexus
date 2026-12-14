@@ -72,6 +72,13 @@ class GameRepository {
         'join_game',
         params: {'p_join_code': joinCode},
       );
+      // A wrong code returns null (not an error) so the server can count it.
+      if (raw == null) {
+        throw const LobbyException(
+          kind: LobbyErrorKind.join,
+          message: 'No lobby uses that code.',
+        );
+      }
       final membership = GamePlayerRecord.fromRow(_asRow(raw, 'join_game'));
       await _broadcastLobbyChanged(membership.gameId, 'joined');
       return membership;
@@ -479,6 +486,19 @@ class GameRepository {
       rethrow;
     } catch (error) {
       throw _map(error, LobbyErrorKind.match, 'Could not sync the match.');
+    }
+  }
+
+  /// Host-only. Freezes (or unfreezes) the match clock for everyone.
+  Future<GameRecord> setPaused(String gameId, {required bool paused}) async {
+    final rpc = paused ? 'pause_game' : 'resume_game';
+    try {
+      final raw = await _client.rpc(rpc, params: {'p_game_id': gameId});
+      return GameRecord.fromRow(_asRow(raw, rpc));
+    } on LobbyException {
+      rethrow;
+    } catch (error) {
+      throw _map(error, LobbyErrorKind.match, 'Could not pause the match.');
     }
   }
 

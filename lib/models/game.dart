@@ -18,6 +18,7 @@ class GameRecord {
     this.endedAt,
     this.seekerMode = 'RANDOM',
     this.seekerPlayerId,
+    this.pausedAt,
   });
 
   final String id;
@@ -39,6 +40,11 @@ class GameRecord {
   /// column (e.g. before the lobby-management migration is applied).
   final String seekerMode;
   final String? seekerPlayerId;
+
+  /// Set while the host has paused the match; the match clock is frozen.
+  final DateTime? pausedAt;
+
+  bool get isPaused => pausedAt != null;
 
   factory GameRecord.fromRow(Map<String, dynamic> row) {
     final mode = GameConfig.modeFromWire(row['mode'] as String? ?? '');
@@ -63,6 +69,7 @@ class GameRecord {
       tauntsEnabled: row['taunts_enabled'] as bool? ?? true,
       seekerMode: row['seeker_mode'] as String? ?? 'RANDOM',
       seekerPlayerId: row['seeker_player_id'] as String?,
+      pausedAt: _optionalDate(row['paused_at']),
     );
   }
 
@@ -80,6 +87,7 @@ class GamePlayerRecord {
     required this.joinedAt,
     this.role,
     this.caughtAt,
+    this.score,
   });
 
   final String id;
@@ -89,6 +97,9 @@ class GamePlayerRecord {
   final DateTime joinedAt;
   final String? role;
   final DateTime? caughtAt;
+
+  /// Written by the server when the match finishes; null before that.
+  final int? score;
 
   bool get isSeeker => role == 'SEEKER';
   bool get isHider => role == 'HIDER';
@@ -104,6 +115,7 @@ class GamePlayerRecord {
       joinedAt: DateTime.parse(row['joined_at'] as String),
       role: row['role'] as String?,
       caughtAt: _optionalDate(row['caught_at']),
+      score: (row['score'] as num?)?.toInt(),
     );
   }
 }
