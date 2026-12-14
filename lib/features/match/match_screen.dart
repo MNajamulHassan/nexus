@@ -25,6 +25,8 @@ import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_error_state.dart';
 import '../../models/game.dart';
 import '../../models/game_config.dart';
+import 'last_pings.dart';
+import 'task_zones.dart';
 
 class MatchScreen extends ConsumerStatefulWidget {
   const MatchScreen({super.key, required this.gameId});
@@ -55,8 +57,19 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
   List<GamePlayerRecord> _players = const [];
   List<GameZone> _zones = const [];
   List<HiderSighting> _sightings = const [];
+
+  /// Each hider's last reveal position, kept after the reveal closes.
+  Map<String, LastPing> _lastPings = const {};
   final Map<String, SeekerSighting> _seekerSightings = {};
   List<CatchCandidate> _catchCandidates = const [];
+
+  /// TASK_COMPLETED events already seen. Null until the first fetch seeds
+  /// it, so tasks finished before this screen opened stay quiet.
+  Set<String>? _seenTaskEvents;
+  Set<String> _myFinishedTasks = const {};
+  String? _taskRunningZoneId;
+  DateTime? _taskDoneAt;
+  bool _taskBusy = false;
   Map<String, PlayerProfile> _profiles = const {};
   AppLocation? _myLocation;
   Point? _initialCenter;
@@ -95,6 +108,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
   PolylineAnnotationManager? _boundaryLineManager;
   CircleAnnotationManager? _boundaryNodeManager;
   PolylineAnnotationManager? _catchRadiusManager;
+  PolylineAnnotationManager? _pingRingManager;
   CircleAnnotationManager? _selfMarkerManager;
   PointAnnotationManager? _selfIconManager;
   CircleAnnotationManager? _hiderMarkerManager;
@@ -195,6 +209,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
       _displayTicker = Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) {
           setState(() {});
+          _checkTaskHold();
         }
       });
       _syncTimer = Timer.periodic(const Duration(seconds: 3), (_) => _tick());
@@ -297,6 +312,9 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
 
     final userId = _userId;
     final mine = userId == null ? null : _lookup(players, userId);
+    if (mine?.isSeeker != true) {
+      _lastPings = const {};
+    }
     if (mine?.isHider != true) {
       // Stale leftovers from a hider stint that ended (role flipped to
       // SEEKER, or the match ended) — nothing keeps these fresh once we
@@ -314,6 +332,17 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
         }
         setState(() {
           _sightings = sightings;
+          _lastPings = updateLastPings(
+            _lastPings,
+            sightings,
+            _serverNow,
+            {
+              for (final p in _players)
+                if (p.isHider && p.status == 'ACTIVE') p.playerId,
+            },
+            // A full cycle: by then a newer reveal has replaced it.
+            Duration(seconds: game.revealIntervalSeconds),
+          );
           _catchCandidates = candidates;
           _visibilityNotice = null;
         });
@@ -366,6 +395,130 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     unawaited(_redrawHiders());
     unawaited(_redrawSeekerMarkers());
     unawaited(_drawCatchRadius());
+    if (game.status == 'ACTIVE' &&
+        _zones.any((zone) => zone.type == ZoneType.task)) {
+      unawaited(_refreshTasks());
+    }
+  }
+
+  Future<void> _refreshTasks() async {
+    try {
+      final all = await ref
+          .read(gameRepositoryProvider)
+          .fetchTaskCompletions(widget.gameId);
+      if (!mounted) {
+        return;
+      }
+      final seen = _seenTaskEvents;
+      final fresh = seen == null
+          ? const <TaskCompletion>[]
+          : newCompletions(all, seen);
+      setState(() {
+        _seenTaskEvents = {for (final c in all) c.eventId};
+        _myFinishedTasks = {
+          for (final c in all)
+            if (c.playerId == _userId) c.zoneId,
+        };
+      });
+      if (fresh.isNotEmpty) {
+        final last = fresh.last;
+        final who = last.playerId == _userId
+            ? 'You'
+            : _profiles[last.playerId]?.displayName ?? 'A hider';
+        _showCatchBanner('$who finished ${last.zoneName ?? 'a task'}');
+      }
+    } catch (_) {
+      // The next tick retries; the alert only arrives a little late.
+    }
+  }
+
+  /// The unfinished task zone this hider is standing in, if any.
+  GameZone? get _openTaskZone {
+    final location = _myLocation;
+    if (location == null ||
+        _myPlayer?.isHider != true ||
+        _myPlayer?.status != 'ACTIVE' ||
+        _game?.status != 'ACTIVE') {
+      return null;
+    }
+    return openTaskZoneAt(
+      _zones,
+      GeoPoint(longitude: location.longitude, latitude: location.latitude),
+      _myFinishedTasks,
+    );
+  }
+
+  Future<void> _startTask(GameZone zone) async {
+    setState(() => _taskBusy = true);
+    try {
+      final hold = await ref
+          .read(gameRepositoryProvider)
+          .startTask(widget.gameId, zone.id);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _taskRunningZoneId = zone.id;
+        // +1 s so the server's own 20 s clock has surely run out.
+        _taskDoneAt = DateTime.now().add(hold + const Duration(seconds: 1));
+      });
+    } on LobbyException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _taskBusy = false);
+      }
+    }
+  }
+
+  /// Called every second: finishes a hold that ran its time, or drops one
+  /// the hider walked out of.
+  void _checkTaskHold() {
+    final zoneId = _taskRunningZoneId;
+    final doneAt = _taskDoneAt;
+    if (zoneId == null || doneAt == null || _taskBusy) {
+      return;
+    }
+    if (_openTaskZone?.id != zoneId) {
+      setState(() {
+        _taskRunningZoneId = null;
+        _taskDoneAt = null;
+      });
+      _showCatchBanner('You left the task zone - start again');
+      return;
+    }
+    if (!DateTime.now().isBefore(doneAt)) {
+      unawaited(_completeTask(zoneId));
+    }
+  }
+
+  Future<void> _completeTask(String zoneId) async {
+    setState(() => _taskBusy = true);
+    try {
+      await ref
+          .read(gameRepositoryProvider)
+          .completeTask(widget.gameId, zoneId);
+      if (mounted) {
+        setState(() => _myFinishedTasks = {..._myFinishedTasks, zoneId});
+      }
+    } on LobbyException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _taskBusy = false;
+          _taskRunningZoneId = null;
+          _taskDoneAt = null;
+        });
+      }
+    }
+    unawaited(_refreshTasks());
   }
 
   Future<void> _catchHider(String hiderId) async {
@@ -607,6 +760,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
         .createCircleAnnotationManager();
     _catchRadiusManager = await map.annotations
         .createPolylineAnnotationManager();
+    _pingRingManager = await map.annotations.createPolylineAnnotationManager();
     _selfMarkerManager = await map.annotations.createCircleAnnotationManager();
     _selfIconManager = await map.annotations.createPointAnnotationManager();
     _hiderMarkerManager = await map.annotations.createCircleAnnotationManager();
@@ -660,7 +814,11 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     for (final zone in _zones) {
       final vertices = zone.polygon.vertices;
       final isPlayable = zone.type == ZoneType.playable;
-      final color = isPlayable ? NexusTheme.accent : NexusTheme.restricted;
+      final color = switch (zone.type) {
+        ZoneType.playable => NexusTheme.accent,
+        ZoneType.restricted => NexusTheme.restricted,
+        ZoneType.task => NexusTheme.task,
+      };
       final outline = PolygonService.toLineString(
         PolygonService.closedRing(vertices),
       );
@@ -675,7 +833,12 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
           PolygonAnnotationOptions(
             geometry: fill,
             fillColor: color.toARGB32(),
-            fillOpacity: isPlayable ? 0.05 : 0.3,
+            fillOpacity: isPlayable
+                ? 0.05
+                : zone.type == ZoneType.task &&
+                      _myFinishedTasks.contains(zone.id)
+                ? 0.12
+                : 0.3,
             fillOutlineColor: color.toARGB32(),
           ),
         );
@@ -725,6 +888,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     Point geometry,
     Color color, {
     bool hollow = false,
+    double opacity = 1,
   }) async {
     await manager.create(
       CircleAnnotationOptions(
@@ -732,19 +896,20 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
         circleColor: color.toARGB32(),
         circleRadius: 20,
         circleBlur: 1,
-        circleOpacity: 0.35,
+        circleOpacity: 0.35 * opacity,
       ),
     );
     await manager.create(
       CircleAnnotationOptions(
         geometry: geometry,
         circleColor: color.toARGB32(),
-        circleOpacity: hollow ? 0 : 1,
+        circleOpacity: hollow ? 0 : opacity,
         circleRadius: 8,
         circleStrokeColor: hollow
             ? color.toARGB32()
             : NexusTheme.textPrimary.toARGB32(),
         circleStrokeWidth: hollow ? 3 : 2,
+        circleStrokeOpacity: opacity,
       ),
     );
   }
@@ -793,9 +958,9 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     _selfLastDrawnPosition = point;
     await glowManager.deleteAll();
     await iconManager.deleteAll();
-    // Your own marker is always cyan, regardless of role — only other
+    // Your own marker is always sky blue, regardless of role — only other
     // seekers (never you) are drawn as the red threat marker.
-    const color = NexusTheme.accent;
+    const color = NexusTheme.you;
     await _createNavMarker(
       glowManager,
       iconManager,
@@ -842,9 +1007,13 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
       return;
     }
     await manager.deleteAll();
+    await _pingRingManager?.deleteAll();
     final seen = <String>{};
     final stillTracked = <String>{};
-    for (final sighting in _sightings) {
+    final liveIds = {for (final s in _sightings) s.playerId};
+    for (final ping in _lastPings.values) {
+      final sighting = ping.sighting;
+      final live = liveIds.contains(sighting.playerId);
       seen.add(sighting.playerId);
       stillTracked.add(sighting.playerId);
       final point = _stableGeoPoint(
@@ -853,11 +1022,14 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
         sighting.accuracyMeters,
       );
       _hiderLastDrawnPositions[sighting.playerId] = point;
+      // Live pings are bright; an old ping fades so it reads as "was here".
+      await _drawPingRing(point, sighting.accuracyMeters, live: live);
       await _createGlowMarker(
         manager,
         PolygonService.toPoint(point),
-        NexusTheme.accent,
+        NexusTheme.hider,
         hollow: true,
+        opacity: live ? 1 : 0.4,
       );
     }
     // A hider close enough to catch is visible too, even outside a reveal
@@ -876,11 +1048,39 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
       await _createGlowMarker(
         manager,
         PolygonService.toPoint(point),
-        NexusTheme.accent,
+        NexusTheme.hider,
         hollow: true,
       );
     }
     _hiderLastDrawnPositions.removeWhere((id, _) => !stillTracked.contains(id));
+  }
+
+  /// Ring at the ping's GPS accuracy: the hider is somewhere inside it.
+  Future<void> _drawPingRing(
+    GeoPoint center,
+    double? accuracyMeters, {
+    required bool live,
+  }) async {
+    final manager = _pingRingManager;
+    if (manager == null || accuracyMeters == null) {
+      return;
+    }
+    final line = PolygonService.toLineString(
+      PolygonService.closedRing(
+        _geodesicCircle(center, math.max(accuracyMeters, 5).toDouble()),
+      ),
+    );
+    if (line == null) {
+      return;
+    }
+    await manager.create(
+      PolylineAnnotationOptions(
+        geometry: line,
+        lineColor: NexusTheme.hider.toARGB32(),
+        lineWidth: 1.5,
+        lineOpacity: live ? 0.7 : 0.3,
+      ),
+    );
   }
 
   /// One marker per current seeker — usually one (Hide & Seek), possibly
@@ -1261,7 +1461,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     return Stack(
       children: [
         MapWidget(
-          styleUri: MapStyleService.tactical,
+          styleUri: MapStyleService.game,
           viewport: CameraViewportState(
             center: center,
             zoom: MapStyleService.defaultZoom,
@@ -1305,6 +1505,11 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                               .where((p) => p.isHider && p.status == 'ACTIVE')
                               .length,
                           sightingsCount: _sightings.length,
+                          lastPingSeconds: _lastPings.isEmpty
+                              ? null
+                              : _lastPings.values
+                                    .map((p) => p.ageSeconds(_serverNow))
+                                    .reduce(math.min),
                           locationNotice: _locationNotice,
                           visibilityNotice: _visibilityNotice,
                         ),
@@ -1400,6 +1605,23 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
               ],
             ),
           ),
+        if (_openTaskZone case final zone?)
+          Positioned(
+            left: 72,
+            right: 72,
+            bottom: insets.bottom + 16,
+            child: _TaskCard(
+              zoneName: zone.name ?? 'Task',
+              secondsLeft: zone.id == _taskRunningZoneId && _taskDoneAt != null
+                  ? math.max(
+                      0,
+                      _taskDoneAt!.difference(DateTime.now()).inSeconds,
+                    )
+                  : null,
+              busy: _taskBusy,
+              onStart: () => _startTask(zone),
+            ),
+          ),
         Positioned(
           left: 16,
           bottom: insets.bottom + 16,
@@ -1471,6 +1693,68 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
 
 /// Hold for ~5 continuous seconds to catch a nearby hider. Releasing early
 /// cancels the attempt; the server still validates the catch regardless.
+/// Shown to a hider standing in an unfinished task zone: start the hold,
+/// then a countdown while they stay inside.
+class _TaskCard extends StatelessWidget {
+  const _TaskCard({
+    required this.zoneName,
+    required this.secondsLeft,
+    required this.busy,
+    required this.onStart,
+  });
+
+  final String zoneName;
+
+  /// Null until the hold has started.
+  final int? secondsLeft;
+  final bool busy;
+  final VoidCallback onStart;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final left = secondsLeft;
+    return AppCard(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.flag, color: NexusTheme.warning, size: 20),
+              const SizedBox(width: 8),
+              Expanded(child: Text(zoneName, style: text.titleMedium)),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            left == null
+                ? 'Stay inside for 20 seconds to finish this task. '
+                      'Seekers are told when you do.'
+                : left > 0
+                ? 'Hold here... ${left}s'
+                : 'Finishing...',
+            style: text.bodySmall,
+          ),
+          const SizedBox(height: 8),
+          if (left == null)
+            FilledButton(
+              onPressed: busy ? null : onStart,
+              child: const Text('Start task'),
+            )
+          else
+            LinearProgressIndicator(
+              value: 1 - left / 21,
+              color: NexusTheme.task,
+              backgroundColor: NexusTheme.pocket,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _HoldToCatchButton extends StatefulWidget {
   const _HoldToCatchButton({
     super.key,
@@ -1679,6 +1963,7 @@ class _BrandHud extends StatelessWidget {
     required this.revealSecondsLeft,
     required this.hidersRemaining,
     required this.sightingsCount,
+    required this.lastPingSeconds,
     required this.locationNotice,
     required this.visibilityNotice,
   });
@@ -1691,6 +1976,9 @@ class _BrandHud extends StatelessWidget {
   final int? revealSecondsLeft;
   final int hidersRemaining;
   final int sightingsCount;
+
+  /// Age of the freshest remembered ping, for the seeker between reveals.
+  final int? lastPingSeconds;
   final String? locationNotice;
   final String? visibilityNotice;
 
@@ -1790,6 +2078,17 @@ class _BrandHud extends StatelessWidget {
                   ?.copyWith(fontSize: 12),
             ),
           ],
+          if (status == 'ACTIVE' &&
+              myRole == 'SEEKER' &&
+              !revealActive &&
+              lastPingSeconds != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Last ping ${_formatClock(lastPingSeconds!)} ago',
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(fontSize: 12),
+            ),
+          ],
           if (visibilityNotice != null) ...[
             const SizedBox(height: 4),
             Text(
@@ -1829,9 +2128,9 @@ class _LegendPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // YOU is always the cyan arrow, matching the always-cyan self marker on
-    // the map — only other seekers are drawn as the red threat triangle.
-    const youColor = NexusTheme.accent;
+    // YOU is always the sky-blue arrow, matching the self marker on the
+    // map — only other seekers are drawn as the red threat triangle.
+    const youColor = NexusTheme.you;
     final youRoleLabel = switch (myRole) {
       'SEEKER' => 'SEEKER',
       'HIDER' => 'HIDER',
@@ -1843,7 +2142,7 @@ class _LegendPanel extends StatelessWidget {
     // accurate" duplicate: a seeker would see a red triangle twice).
     final otherRoleRow = myRole == 'SEEKER'
         ? _LegendRow(
-            swatch: _LegendRing(color: NexusTheme.accent),
+            swatch: _LegendRing(color: NexusTheme.hider),
             label: 'HIDER',
           )
         : _LegendRow(

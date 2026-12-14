@@ -287,3 +287,18 @@ double _asDouble(Object? value) {
   }
   return double.parse(value.toString());
 }
+
+/// One TASK_COMPLETED event: a hider finished a task zone.
+class TaskCompletion {
+  const TaskCompletion({
+    required this.eventId,
+    required this.playerId,
+    required this.zoneId,
+    required this.zoneName,
+  });
+
+  final String eventId;
+  final String? playerId;
+  final String zoneId;
+  final String? zoneName;
+}

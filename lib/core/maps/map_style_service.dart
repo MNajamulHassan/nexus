@@ -7,6 +7,8 @@ abstract final class MapStyleService {
   /// editor, where seeing streets while drawing a play area is useful.
   /// Keep this the one place that picks the editor's style.
   static const satelliteStreets = MapboxStyles.SATELLITE_STREETS;
-  static const tactical = MapboxStyles.DARK;
+
+  /// Calm light base map so coloured markers carry the game.
+  static const game = MapboxStyles.LIGHT;
   static const defaultZoom = 16.0;
 }

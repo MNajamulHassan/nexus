@@ -417,41 +417,54 @@ class _LobbyBody extends StatelessWidget {
               Expanded(
                 flex: 3,
                 child: AppCard(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-                  child: Row(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Expanded(
-                        child: SelectableText(
+                      // Scales down instead of wrapping on narrow phones;
+                      // the copy button covers what text selection did.
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
                           game.joinCode,
+                          maxLines: 1,
                           style: NexusTheme.readout.copyWith(
-                            fontSize: 28,
-                            letterSpacing: 4,
-                            fontWeight: FontWeight.w700,
+                            fontSize: 30,
+                            letterSpacing: 3,
+                            color: NexusTheme.textPrimary,
                           ),
                         ),
                       ),
-                      IconButton(
-                        tooltip: 'Copy join code',
-                        onPressed: () async {
-                          await Clipboard.setData(
-                            ClipboardData(text: game.joinCode),
-                          );
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Join code copied')),
-                            );
-                          }
-                        },
-                        icon: const Icon(Icons.copy_outlined),
-                      ),
-                      IconButton(
-                        tooltip: 'Show QR code',
-                        onPressed: () => showDialog<void>(
-                          context: context,
-                          builder: (context) =>
-                              _JoinQrDialog(joinCode: game.joinCode),
-                        ),
-                        icon: const Icon(Icons.qr_code_2),
+                      Row(
+                        children: [
+                          IconButton(
+                            tooltip: 'Copy join code',
+                            onPressed: () async {
+                              await Clipboard.setData(
+                                ClipboardData(text: game.joinCode),
+                              );
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Join code copied'),
+                                  ),
+                                );
+                              }
+                            },
+                            icon: const Icon(Icons.copy_outlined),
+                          ),
+                          IconButton(
+                            tooltip: 'Show QR code',
+                            onPressed: () => showDialog<void>(
+                              context: context,
+                              builder: (context) =>
+                                  _JoinQrDialog(joinCode: game.joinCode),
+                            ),
+                            icon: const Icon(Icons.qr_code_2),
+                          ),
+                        ],
                       ),
                     ],
                   ),

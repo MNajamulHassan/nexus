@@ -57,7 +57,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        theme: NexusTheme.dark,
+        theme: NexusTheme.light,
         home: Scaffold(body: buildLobbyBodyForTest(view: view, isHost: true)),
       ),
     );

@@ -533,6 +533,67 @@ class GameRepository {
     }
   }
 
+  /// Starts (or restarts) the hold timer for a task zone the hider is
+  /// standing in. Returns how long they must stay.
+  Future<Duration> startTask(String gameId, String zoneId) async {
+    final raw = await _taskRpc('start_task', gameId, zoneId);
+    return Duration(seconds: (raw['hold_seconds'] as num).toInt());
+  }
+
+  /// Finishes a task once the hold time has passed. The server re-checks
+  /// that the hider is still inside.
+  Future<void> completeTask(String gameId, String zoneId) =>
+      _taskRpc('complete_task', gameId, zoneId);
+
+  Future<Map<String, dynamic>> _taskRpc(
+    String rpc,
+    String gameId,
+    String zoneId,
+  ) async {
+    try {
+      final raw = await _client.rpc(
+        rpc,
+        params: {'p_game_id': gameId, 'p_zone_id': zoneId},
+      );
+      final row = _asRow(raw, rpc);
+      if (row['error'] is String) {
+        throw LobbyException(
+          kind: LobbyErrorKind.match,
+          message: row['error'] as String,
+        );
+      }
+      return row;
+    } on LobbyException {
+      rethrow;
+    } catch (error) {
+      throw _map(error, LobbyErrorKind.match, 'Could not update the task.');
+    }
+  }
+
+  /// Every finished task in the match, oldest first. Public to all players:
+  /// seekers are alerted from it.
+  Future<List<TaskCompletion>> fetchTaskCompletions(String gameId) async {
+    try {
+      final rows = await _client
+          .from('game_events')
+          .select('id, player_id, payload')
+          .eq('game_id', gameId)
+          .eq('event_type', 'TASK_COMPLETED')
+          .order('created_at');
+      return [
+        for (final row in rows)
+          TaskCompletion(
+            eventId: row['id'] as String,
+            playerId: row['player_id'] as String?,
+            zoneId: (row['payload'] as Map)['zone_id'] as String,
+            zoneName: (row['payload'] as Map)['zone_name'] as String?,
+          ),
+      ];
+    } catch (error) {
+      throw _map(error, LobbyErrorKind.match, 'Could not load tasks.');
+    }
+  }
+
   /// Every current seeker visible to a hider — usually one (Hide & Seek),
   /// possibly several (Infected, once more than one player has role
   /// SEEKER).
@@ -611,6 +672,7 @@ class GameRepository {
         final type = switch (map['type'] as String?) {
           'PLAYABLE' => ZoneType.playable,
           'RESTRICTED' => ZoneType.restricted,
+          'TASK' => ZoneType.task,
           _ => null,
         };
         if (type == null) {
@@ -668,6 +730,15 @@ class GameRepository {
           'name': 'Restricted ${i + 1}',
           'geometry': PolygonService.toGeoJsonPolygon(
             config.restrictedPolygons[i].vertices,
+          ),
+          'rules': <String, dynamic>{},
+        },
+      for (var i = 0; i < config.taskPolygons.length; i++)
+        {
+          'type': 'TASK',
+          'name': 'Task ${i + 1}',
+          'geometry': PolygonService.toGeoJsonPolygon(
+            config.taskPolygons[i].vertices,
           ),
           'rules': <String, dynamic>{},
         },

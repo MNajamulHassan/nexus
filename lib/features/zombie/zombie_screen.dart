@@ -111,7 +111,8 @@ class _ZombieScreenState extends ConsumerState<ZombieScreen> {
     _selfMarkerManager = await map.annotations.createCircleAnnotationManager();
     _destinationMarkerManager = await map.annotations
         .createCircleAnnotationManager();
-    _zombieMarkerManager = await map.annotations.createCircleAnnotationManager();
+    _zombieMarkerManager = await map.annotations
+        .createCircleAnnotationManager();
 
     final location = _myLocation;
     if (location != null) {
@@ -432,7 +433,8 @@ class _ZombieScreenState extends ConsumerState<ZombieScreen> {
       final yj = polygon[j].latitude;
       final intersect =
           ((yi > point.latitude) != (yj > point.latitude)) &&
-          (point.longitude < (xj - xi) * (point.latitude - yi) / (yj - yi) + xi);
+          (point.longitude <
+              (xj - xi) * (point.latitude - yi) / (yj - yi) + xi);
       if (intersect) {
         inside = !inside;
       }
@@ -470,7 +472,7 @@ class _ZombieScreenState extends ConsumerState<ZombieScreen> {
     return Stack(
       children: [
         MapWidget(
-          styleUri: MapStyleService.tactical,
+          styleUri: MapStyleService.game,
           viewport: CameraViewportState(
             center: center,
             zoom: MapStyleService.defaultZoom,
@@ -551,9 +553,8 @@ class _ZombieHud extends StatelessWidget {
         children: [
           Text(
             headline,
-            style: Theme.of(
-              context,
-            ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+            style: Theme.of(context).textTheme.titleSmall
+                ?.copyWith(fontWeight: FontWeight.w700),
           ),
           if (status == ZombieGameStatus.playing) ...[
             const SizedBox(height: 4),
@@ -573,18 +574,16 @@ class _ZombieHud extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               'Off the safe path — head for a green zone',
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: NexusTheme.warning),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: NexusTheme.warning),
             ),
           ],
           if (locationNotice != null) ...[
             const SizedBox(height: 4),
             Text(
               locationNotice!,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: NexusTheme.danger),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: NexusTheme.danger),
             ),
           ],
         ],

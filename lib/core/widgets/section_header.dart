@@ -11,10 +11,9 @@ class SectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = Theme.of(context).textTheme.labelLarge?.copyWith(
-      color: Theme.of(context).colorScheme.primary,
-      fontWeight: FontWeight.w700,
-    );
+    // Ink headings like Oddball's "Groups" / "Pick a game"; colour stays
+    // on the icon.
+    final style = Theme.of(context).textTheme.titleMedium;
     final icon = this.icon;
 
     return Padding(

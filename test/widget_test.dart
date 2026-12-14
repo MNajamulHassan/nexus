@@ -31,11 +31,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('MANHUNT'), findsOneWidget);
-    expect(find.text('Tester'), findsOneWidget);
+    expect(find.textContaining('Tester', findRichText: true), findsOneWidget);
     expect(find.text('Edit Name'), findsOneWidget);
     expect(find.text('Create Game'), findsOneWidget);
     expect(find.text('Join Game'), findsOneWidget);
-    expect(find.text('Zombie Mode (Solo)'), findsOneWidget);
+    expect(find.bySemanticsLabel('Zombie Mode (Solo)'), findsOneWidget);
+    expect(find.text('HIDE & SEEK'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Debug tools'));
     await tester.pumpAndSettle();

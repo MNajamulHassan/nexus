@@ -10,7 +10,7 @@ class GeoPoint {
       '${longitude.toStringAsFixed(6)}, ${latitude.toStringAsFixed(6)}';
 }
 
-enum ZoneType { playable, restricted }
+enum ZoneType { playable, restricted, task }
 
 class MapPolygon {
   const MapPolygon({required this.id, required this.vertices});
@@ -39,10 +39,12 @@ class MapEditorResult {
   const MapEditorResult({
     required this.playable,
     required this.restrictedZones,
+    this.taskZones = const [],
   });
 
   final GameZone playable;
   final List<GameZone> restrictedZones;
+  final List<GameZone> taskZones;
 }
 
-enum MapEditorMode { view, drawPlayableArea, drawRestrictedArea }
+enum MapEditorMode { view, drawPlayableArea, drawRestrictedArea, drawTaskArea }

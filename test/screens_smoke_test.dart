@@ -51,11 +51,8 @@ Future<void> _walkScreens(WidgetTester tester) async {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
-    await tester.scrollUntilVisible(
-      find.text('Join Game'),
-      100,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await tester.ensureVisible(find.text('Join Game'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Join Game'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
@@ -65,11 +62,9 @@ Future<void> _walkScreens(WidgetTester tester) async {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
-    await tester.scrollUntilVisible(
-      find.text('Create Game'),
-      100,
-      scrollable: find.byType(Scrollable).first,
-    );
+    // Join Game sat below the fold; scroll back up to the Create card.
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 2000));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Create Game'));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
