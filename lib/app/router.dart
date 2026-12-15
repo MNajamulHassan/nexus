@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/audio/sound_service.dart';
 import '../core/auth/identity_providers.dart';
 import '../core/maps/map_models.dart';
 import '../features/game_create/create_game_screen.dart';
@@ -125,6 +126,18 @@ final routerProvider = Provider<GoRouter>((ref) {
     ],
   );
 
+  // Soft background tune while picking a mode and setting up the match.
+  void syncMusic() {
+    final path = router.routerDelegate.currentConfiguration.uri.path;
+    SoundService.instance.setMusic(
+      path.startsWith('/create-game') ||
+          path.startsWith('/join-game') ||
+          path.startsWith('/lobby'),
+    );
+  }
+
+  router.routerDelegate.addListener(syncMusic);
+  ref.onDispose(() => router.routerDelegate.removeListener(syncMusic));
   ref.onDispose(router.dispose);
   return router;
 });

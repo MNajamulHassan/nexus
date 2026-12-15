@@ -3,6 +3,8 @@ import 'package:nexus/core/audio/sound_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test('sound toggle is restored and saved across launches', () async {
     SharedPreferences.setMockInitialValues({'sound_enabled': false});
     final sound = SoundService.instance;

@@ -2078,6 +2078,7 @@ class _HoldToCatchButtonState extends State<_HoldToCatchButton>
     try {
       await widget.onCatch();
     } catch (error) {
+      SoundService.instance.play(Sfx.catchMiss);
       if (mounted) {
         ScaffoldMessenger.of(
           context,

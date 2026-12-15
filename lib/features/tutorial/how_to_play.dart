@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../app/theme.dart';
+import '../../core/audio/sound_service.dart';
 
 /// One how-to-play card: a picture and one short sentence.
 class TutorialStep {
@@ -203,7 +204,10 @@ class _HowToPlayCardsState extends State<HowToPlayCards> {
                       child: PageView.builder(
                         controller: _pages,
                         itemCount: widget.steps.length,
-                        onPageChanged: (i) => setState(() => _index = i),
+                        onPageChanged: (i) {
+                          SoundService.instance.play(Sfx.cardFlip);
+                          setState(() => _index = i);
+                        },
                         itemBuilder: (context, i) => Column(
                           children: [
                             SizedBox(

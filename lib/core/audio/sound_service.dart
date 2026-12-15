@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:audioplayers/audioplayers.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Game sound effects. Every file in assets/sounds/ is synthesized from
@@ -9,6 +9,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// they are ours to ship; rerun that script to change them.
 enum Sfx {
   tap('tap'),
+  select('select'),
+  cardFlip('card_flip'),
+  catchMiss('catch_miss'),
   matchStart('match_start'),
   huntStart('hunt_start'),
   reveal('reveal'),
@@ -46,6 +49,9 @@ class SoundService {
 
   final enabled = ValueNotifier<bool>(true);
   final _players = <Sfx, AudioPlayer>{};
+  AudioPlayer? _music;
+  bool _musicWanted = false;
+  bool _appVisible = true;
   SharedPreferences? _prefs;
   bool _ready = false;
 
@@ -58,11 +64,60 @@ class SoundService {
       // No storage: sound stays on for this run without being saved.
     }
     _ready = true;
+    // Never leave the music running in a pocket after the app is put away.
+    AppLifecycleListener(
+      onHide: () => _setAppVisible(false),
+      onShow: () => _setAppVisible(true),
+    );
+  }
+
+  void _setAppVisible(bool visible) {
+    _appVisible = visible;
+    _syncMusic();
+  }
+
+  /// Soft looping tune for match setup; idempotent, so every route change
+  /// can just say whether it wants it.
+  void setMusic(bool on) {
+    if (on == _musicWanted) {
+      return;
+    }
+    _musicWanted = on;
+    _syncMusic();
+  }
+
+  void _syncMusic() {
+    if (!_ready) {
+      return;
+    }
+    unawaited(_applyMusic(_musicWanted && _appVisible && enabled.value));
+  }
+
+  Future<void> _applyMusic(bool play) async {
+    try {
+      if (!play) {
+        await _music?.pause();
+        return;
+      }
+      var music = _music;
+      if (music == null) {
+        music = AudioPlayer();
+        _music = music;
+        await music.setAudioContext(_context);
+        await music.setReleaseMode(ReleaseMode.loop);
+        await music.setVolume(0.25);
+        await music.setSource(AssetSource('sounds/setup_music.wav'));
+      }
+      await music.resume();
+    } catch (error) {
+      debugPrint('Setup music failed: $error');
+    }
   }
 
   void setEnabled(bool on) {
     enabled.value = on;
     unawaited(_prefs?.setBool(_prefsKey, on));
+    _syncMusic();
   }
 
   void play(Sfx sfx) {

@@ -243,7 +243,10 @@ class _ModeTile extends StatelessWidget {
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: onTap,
+          onTap: () {
+            SoundService.instance.play(Sfx.select);
+            onTap();
+          },
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
