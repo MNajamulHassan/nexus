@@ -619,7 +619,7 @@ class _MapEditorScreenState extends ConsumerState<MapEditorScreen> {
             children: [
               MapWidget(
                 key: const ValueKey('map-editor-map'),
-                styleUri: MapStyleService.satelliteStreets,
+                styleUri: MapStyleService.editor,
                 viewport: CameraViewportState(
                   center: PolygonService.toPoint(
                     GeoPoint(
