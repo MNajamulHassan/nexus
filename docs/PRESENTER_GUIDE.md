@@ -38,7 +38,8 @@ Modes:
    time only: pick a display name.
 2. **Create.** The host picks a mode, sets timings (match length, hiding time,
    catch radius, reveal interval and length) and draws the **play area** in the
-   map editor. They can also draw **restricted zones** (out of bounds). The
+   map editor, on a bright street map (parks, paths and buildings are easy to
+   see). They can also draw **restricted zones** (out of bounds). The
    editor also grabs nearby building outlines from Mapbox so task zones are
    never placed where nobody can reach them.
 3. **Lobby.** The server makes a 6-letter join code (also shown as a QR code).
@@ -53,8 +54,15 @@ Modes:
    - **Reveals:** every N minutes, for N seconds, all hiders show on the map.
      Between reveals, only their last pings fade on the map.
    - **Red task zones** (the ones hiders must eventually visit).
+   - **Catch radar:** a red sweep turns inside the seeker's catch radius, so
+     they can see exactly how close a hider must be.
    - **Catch button:** when a hider is within the catch radius, a
      "hold 5 s to catch" button appears. The server re-checks the distance.
+   - **Hider warning:** while the seeker holds Catch, the hider's phone shows
+     "Bilal is catching you!" with a bar filling over the 5 s, plus a buzz and
+     the alert sound, so they can still run out of range. It is sent over a
+     Supabase Realtime broadcast; a forged one could only show a false
+     warning, since the catch itself is checked by the server.
 6. **Tasks.** Hiders see every unfinished task zone. Standing inside one shows
    a card: either *hold the zone for 20 s* or a *minigame* (connect the wires,
    sort the colours) that must be solved while standing inside. Finished
@@ -77,7 +85,7 @@ turns them all off.
 
 | When | Sound |
 |---|---|
-| Creating, joining or waiting in a lobby | Soft looping **setup music** (quiet, 25% volume). Stops when the match starts, the app goes to the background, or sound is off |
+| Home, creating, joining or waiting in a lobby | Soft looping **setup music** (quiet, 25% volume). Stops when the match starts, the app goes to the background, or sound is off |
 | Picking a mode on Home | Mode-select chime |
 | Swiping the How to play cards | Card flip |
 | Joining a lobby, pressing Start, tapping in a minigame | Tap |
@@ -86,7 +94,7 @@ turns them all off.
 | A reveal window opens | Reveal ping |
 | Starting a task / finishing your task | Task start / task done |
 | A teammate finishes a task (hiders) | Teammate task |
-| A red task is finished (seeker) | Red alert |
+| A red task is finished (seeker), or the seeker starts catching you (hider) | Red alert |
 | Seeker catches someone / you get caught | Catch / caught |
 | A catch attempt fails (out of range, etc.) | Failed catch |
 | Results screen | Win or lose |

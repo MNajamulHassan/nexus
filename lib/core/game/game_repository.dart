@@ -19,6 +19,9 @@ class GameRepository {
   final Map<String, RealtimeChannel> _lobbyChannels = {};
 
   static String lobbyChannelName(String gameId) => 'lobby:$gameId';
+  static String matchChannelName(String gameId) => 'match:$gameId';
+
+  RealtimeChannel? _matchChannel;
 
   Future<GameRecord> createGame(GameConfig config) async {
     try {
@@ -375,6 +378,61 @@ class GameRepository {
       _lobbyChannels.remove(topic);
       await _client.removeChannel(channel);
     });
+  }
+
+  /// Live "the seeker is holding Catch on you" alerts during a match.
+  /// Broadcast topics are not authorised per game, so a forged message can
+  /// only show a false warning; the catch itself is always decided by the
+  /// attempt_catch RPC.
+  LobbyRealtimeSubscription subscribeCatchAlerts({
+    required String gameId,
+    required void Function(String hiderId, String seekerId, bool holding)
+    onAlert,
+  }) {
+    final channel = _client
+        .channel(matchChannelName(gameId))
+        .onBroadcast(
+          event: 'catch_hold',
+          callback: (message) {
+            final inner = message['payload'];
+            final data = inner is Map ? inner : message;
+            final hiderId = data['hider_id'];
+            final seekerId = data['seeker_id'];
+            final holding = data['holding'];
+            if (hiderId is String && seekerId is String && holding is bool) {
+              onAlert(hiderId, seekerId, holding);
+            }
+          },
+        );
+    channel.subscribe();
+    _matchChannel = channel;
+    return LobbyRealtimeSubscription(() async {
+      if (identical(_matchChannel, channel)) {
+        _matchChannel = null;
+      }
+      await _client.removeChannel(channel);
+    });
+  }
+
+  /// Tells the hider the seeker started (or stopped) holding Catch on them.
+  Future<void> sendCatchHold(String hiderId, {required bool holding}) async {
+    final channel = _matchChannel;
+    final seekerId = _client.auth.currentUser?.id;
+    if (channel == null || seekerId == null) {
+      return;
+    }
+    try {
+      await channel.sendBroadcastMessage(
+        event: 'catch_hold',
+        payload: {
+          'hider_id': hiderId,
+          'seeker_id': seekerId,
+          'holding': holding,
+        },
+      );
+    } catch (_) {
+      // Only a warning; the catch still works without it.
+    }
   }
 
   Future<void> _broadcastLobbyChanged(String gameId, String reason) async {

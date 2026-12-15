@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +17,7 @@ import '../../core/auth/auth_models.dart';
 import '../../core/auth/identity_providers.dart';
 import '../../core/constants/env.dart';
 import '../../core/game/game_providers.dart';
+import '../../core/game/lobby_realtime.dart';
 import '../../core/location/location_models.dart';
 import '../../core/location/location_rationale.dart';
 import '../../core/location/location_providers.dart';
@@ -125,6 +127,11 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
   bool _showLegend = true;
   String? _catchBanner;
 
+  /// Set while the seeker is holding Catch on this hider.
+  ({String seekerId, DateTime since})? _beingCaught;
+  Timer? _beingCaughtTimer;
+  LobbyRealtimeSubscription? _catchAlerts;
+
   DateTime? _lastRealFixSentAt;
   DateTime? _lastReportOkAt;
   String? _lastReportError;
@@ -141,6 +148,9 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
   PolylineAnnotationManager? _boundaryLineManager;
   CircleAnnotationManager? _boundaryNodeManager;
   PolylineAnnotationManager? _catchRadiusManager;
+
+  /// Where the seeker's catch radius sits on screen, for the radar sweep.
+  final _radar = ValueNotifier<({Offset center, double radius})?>(null);
   PolylineAnnotationManager? _pingRingManager;
   CircleAnnotationManager? _selfMarkerManager;
   PointAnnotationManager? _selfIconManager;
@@ -159,6 +169,9 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
   void dispose() {
     _stopTimers();
     _viewportController.dispose();
+    _radar.dispose();
+    _beingCaughtTimer?.cancel();
+    unawaited(_catchAlerts?.dispose());
     unawaited(_disableWakelock());
     super.dispose();
   }
@@ -204,6 +217,10 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     }
     try {
       final repo = ref.read(gameRepositoryProvider);
+      _catchAlerts = repo.subscribeCatchAlerts(
+        gameId: widget.gameId,
+        onAlert: _onCatchAlert,
+      );
       unawaited(
         repo.fetchClockOffset().then((offset) {
           if (offset != null) {
@@ -692,9 +709,8 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
 
   void _showError(LobbyException error) {
     if (mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(error.message)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.message)));
     }
   }
 
@@ -776,6 +792,28 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(error.message)));
     }
+  }
+
+  void _onCatchAlert(String hiderId, String seekerId, bool holding) {
+    if (!mounted || hiderId != _userId || _myPlayer?.isHider != true) {
+      return;
+    }
+    _beingCaughtTimer?.cancel();
+    if (!holding) {
+      setState(() => _beingCaught = null);
+      return;
+    }
+    if (_beingCaught == null) {
+      HapticFeedback.heavyImpact();
+      SoundService.instance.play(Sfx.redAlert);
+    }
+    setState(() => _beingCaught = (seekerId: seekerId, since: DateTime.now()));
+    // A lost "stopped" message must not leave the warning up for good.
+    _beingCaughtTimer = Timer(const Duration(seconds: 7), () {
+      if (mounted) {
+        setState(() => _beingCaught = null);
+      }
+    });
   }
 
   void _showCatchBanner(String message) {
@@ -1349,7 +1387,46 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     );
   }
 
+  /// Moves the radar sweep onto the catch radius. Runs on every camera move
+  /// and location fix; the ring itself stays a map line so it never drifts.
+  Future<void> _updateRadar() async {
+    final map = _mapboxMap;
+    final location = _myLocation;
+    final game = _game;
+    if (map == null ||
+        location == null ||
+        game == null ||
+        game.status != 'ACTIVE' ||
+        _myPlayer?.isSeeker != true) {
+      _radar.value = null;
+      return;
+    }
+    final center = GeoPoint(
+      longitude: location.longitude,
+      latitude: location.latitude,
+    );
+    final edge = GeoPoint(
+      longitude: location.longitude,
+      latitude: location.latitude + game.catchRadiusMeters / 111320.0,
+    );
+    try {
+      final c = await map.pixelForCoordinate(PolygonService.toPoint(center));
+      final e = await map.pixelForCoordinate(PolygonService.toPoint(edge));
+      if (!mounted) {
+        return;
+      }
+      final origin = Offset(c.x, c.y);
+      _radar.value = (
+        center: origin,
+        radius: (Offset(e.x, e.y) - origin).distance,
+      );
+    } catch (_) {
+      _radar.value = null;
+    }
+  }
+
   Future<void> _drawCatchRadius() async {
+    unawaited(_updateRadar());
     final manager = _catchRadiusManager;
     if (manager == null) {
       return;
@@ -1711,6 +1788,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
           ),
           viewportController: _viewportController,
           onMapCreated: _onMapCreated,
+          onCameraChangeListener: (_) => unawaited(_updateRadar()),
           onMapLoadErrorListener: (event) {
             if (mounted) {
               setState(
@@ -1719,6 +1797,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
             }
           },
         ),
+        _CatchRadar(spot: _radar),
         Positioned(
           top: insets.top + 10,
           left: 12,
@@ -1768,6 +1847,22 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                             setState(() => _showLegend = !_showLegend),
                       ),
                     ],
+                  ),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 200),
+                    child: switch (_beingCaught) {
+                      final caught? => Padding(
+                        key: ValueKey(caught.since),
+                        padding: const EdgeInsets.only(top: 8),
+                        child: _BeingCaughtWarning(
+                          seekerName:
+                              _profiles[caught.seekerId]?.displayName ??
+                              'The seeker',
+                          since: caught.since,
+                        ),
+                      ),
+                      null => const SizedBox.shrink(),
+                    },
                   ),
                   AnimatedSwitcher(
                     duration: const Duration(milliseconds: 250),
@@ -1846,6 +1941,11 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                           _profiles[candidate.hiderId]?.displayName ?? 'Hider',
                       distanceMeters: candidate.distanceMeters,
                       onCatch: () => _catchHider(candidate.hiderId),
+                      onHoldChanged: (holding) => unawaited(
+                        ref
+                            .read(gameRepositoryProvider)
+                            .sendCatchHold(candidate.hiderId, holding: holding),
+                      ),
                     ),
                   ),
               ],
@@ -2027,11 +2127,15 @@ class _HoldToCatchButton extends StatefulWidget {
     required this.label,
     required this.distanceMeters,
     required this.onCatch,
+    required this.onHoldChanged,
   });
 
   final String label;
   final double distanceMeters;
   final Future<void> Function() onCatch;
+
+  /// Lets the hider's phone warn them while the hold is running.
+  final void Function(bool holding) onHoldChanged;
 
   @override
   State<_HoldToCatchButton> createState() => _HoldToCatchButtonState();
@@ -2058,6 +2162,7 @@ class _HoldToCatchButtonState extends State<_HoldToCatchButton>
     }
     HapticFeedback.mediumImpact();
     setState(() => _holding = true);
+    widget.onHoldChanged(true);
     _controller.forward(from: 0);
   }
 
@@ -2066,6 +2171,7 @@ class _HoldToCatchButtonState extends State<_HoldToCatchButton>
       return;
     }
     setState(() => _holding = false);
+    widget.onHoldChanged(false);
     _controller.reverse();
   }
 
@@ -2080,11 +2186,11 @@ class _HoldToCatchButtonState extends State<_HoldToCatchButton>
     } catch (error) {
       SoundService.instance.play(Sfx.catchMiss);
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(_friendlyError(error))));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(_friendlyError(error))));
       }
     } finally {
+      widget.onHoldChanged(false);
       if (mounted) {
         setState(() {
           _busy = false;
@@ -2732,6 +2838,185 @@ class _ZoomPill extends StatelessWidget {
             icon: const Icon(Icons.remove, color: NexusTheme.accent),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// A radar sweep turning inside the seeker's catch radius: anyone the beam
+/// passes over is close enough to catch. Draws nothing for hiders.
+class _CatchRadar extends StatefulWidget {
+  const _CatchRadar({required this.spot});
+
+  final ValueListenable<({Offset center, double radius})?> spot;
+
+  @override
+  State<_CatchRadar> createState() => _CatchRadarState();
+}
+
+class _CatchRadarState extends State<_CatchRadar>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _sweep = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2400),
+  );
+
+  @override
+  void dispose() {
+    _sweep.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final still = MediaQuery.disableAnimationsOf(context);
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: ValueListenableBuilder(
+          valueListenable: widget.spot,
+          builder: (context, spot, _) {
+            if (spot == null || spot.radius < 4) {
+              _sweep.stop();
+              return const SizedBox.shrink();
+            }
+            if (!still && !_sweep.isAnimating) {
+              _sweep.repeat();
+            }
+            return CustomPaint(
+              painter: _RadarPainter(spot.center, spot.radius, _sweep),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _RadarPainter extends CustomPainter {
+  _RadarPainter(this.center, this.radius, this.sweep) : super(repaint: sweep);
+
+  final Offset center;
+  final double radius;
+  final Animation<double> sweep;
+
+  static const _beam = math.pi / 2.5; // width of the fading tail
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final colour = NexusTheme.danger;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()..color = colour.withValues(alpha: 0.06),
+    );
+    canvas.drawCircle(
+      center,
+      radius / 2,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = colour.withValues(alpha: 0.25),
+    );
+    final angle = sweep.value * 2 * math.pi;
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(angle);
+    canvas.translate(-center.dx, -center.dy);
+    canvas.drawArc(
+      rect,
+      -_beam,
+      _beam,
+      true,
+      Paint()
+        ..shader = SweepGradient(
+          startAngle: -_beam,
+          endAngle: 0,
+          colors: [colour.withValues(alpha: 0), colour.withValues(alpha: 0.38)],
+        ).createShader(rect),
+    );
+    canvas.drawLine(
+      center,
+      center + Offset(radius, 0),
+      Paint()
+        ..strokeWidth = 2
+        ..strokeCap = StrokeCap.round
+        ..color = colour.withValues(alpha: 0.8),
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_RadarPainter old) =>
+      old.center != center || old.radius != radius;
+}
+
+/// Shown to a hider while the seeker holds Catch on them: who, and how long
+/// is left before the 5 s hold completes.
+class _BeingCaughtWarning extends StatelessWidget {
+  const _BeingCaughtWarning({required this.seekerName, required this.since});
+
+  final String seekerName;
+  final DateTime since;
+
+  static const _hold = Duration(seconds: 5);
+
+  @override
+  Widget build(BuildContext context) {
+    final elapsed = DateTime.now().difference(since);
+    final start = (elapsed.inMilliseconds / _hold.inMilliseconds).clamp(
+      0.0,
+      1.0,
+    );
+    final left = _hold - elapsed;
+    return Semantics(
+      liveRegion: true,
+      label: '$seekerName is catching you. Get out of range.',
+      excludeSemantics: true,
+      child: AppCard(
+        color: NexusTheme.danger,
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.warning_amber_rounded, color: Colors.white),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '$seekerName is catching you!',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 16,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            const Text(
+              'Run! Get out of range before the bar fills.',
+              style: TextStyle(color: Colors.white),
+            ),
+            const SizedBox(height: 10),
+            TweenAnimationBuilder<double>(
+              tween: Tween(begin: start, end: 1),
+              duration: left.isNegative ? Duration.zero : left,
+              builder: (context, value, _) => ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: value,
+                  minHeight: 8,
+                  color: Colors.white,
+                  backgroundColor: Colors.white.withValues(alpha: 0.3),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
