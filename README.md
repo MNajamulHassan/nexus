@@ -14,7 +14,7 @@
   <img alt="Mapbox" src="https://img.shields.io/badge/Mapbox-maps-FF5A36?style=for-the-badge&logo=mapbox&logoColor=white&labelColor=1E2140">
 </p>
 
-<p align="center"><a href="docs/trailer.mp4"><img src="docs/screenshots/trailer-poster.jpg" alt="MANHUNT v1.3.0 trailer: tasks are minigames now" width="720"></a><br><a href="docs/trailer.mp4"><b>▶ Watch the 20-second trailer</b></a></p>
+<p align="center"><a href="docs/trailer.mp4"><img src="docs/screenshots/trailer-poster.jpg" alt="MANHUNT v1.3.2 trailer: catch radar and hider warning" width="720"></a><br><a href="docs/trailer.mp4"><b>▶ Watch the 24-second trailer</b></a></p>
 
 <p align="center">
   <img src="docs/screenshots/home.jpg" width="160" alt="Home screen">
