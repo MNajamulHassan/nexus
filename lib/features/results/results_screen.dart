@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/theme.dart';
+import '../../core/audio/sound_service.dart';
 import '../../core/auth/auth_models.dart';
 import '../../core/auth/identity_providers.dart';
 import '../../core/game/game_providers.dart';
@@ -23,6 +24,7 @@ class ResultsScreen extends ConsumerStatefulWidget {
 
 class _ResultsScreenState extends ConsumerState<ResultsScreen> {
   bool _loading = true;
+  bool _endSoundPlayed = false;
   String? _error;
   GameRecord? _game;
   List<GamePlayerRecord> _players = const [];
@@ -60,7 +62,9 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
       }
       setState(() {
         _loading = false;
-        _error = '$error';
+        _error = error is LobbyException
+            ? error.message
+            : 'Could not load the results. Check your connection.';
       });
     }
   }
@@ -108,7 +112,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
     final bool? seekerWon = switch (_reason) {
       'all_caught' || 'all_infected' => true,
       'timeout' || 'no_seekers' || 'tasks_done' => false,
-      'host_ended' => null,
+      'host_ended' || 'abandoned' => null,
       _ => hidersRemaining == 0,
     };
     final userId = ref.watch(playerIdentityProvider).value?.userId;
@@ -117,6 +121,10 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
     final bool? iWon = seekerWon == null || me == null
         ? null
         : seekerWon == me.isSeeker;
+    if (!_endSoundPlayed && iWon != null) {
+      _endSoundPlayed = true;
+      SoundService.instance.play(iWon ? Sfx.win : Sfx.lose);
+    }
     final anyDisconnected = _players.any((p) => p.isHider && p.isDisconnected);
     final color = switch (seekerWon) {
       true => NexusTheme.danger,
@@ -132,6 +140,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
       'host_ended' => 'The host ended the match early.',
       'no_seekers' => 'No seeker was left in the match.',
       'tasks_done' => 'The hiders finished their tasks.',
+      'abandoned' => 'Everyone left before the match ended.',
       _ when seekerWon == true =>
         anyDisconnected
             ? 'No hiders are left in the match.'
@@ -218,10 +227,14 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
         Text('Seeker', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
         _PlayerTile(
+          score: seeker.score,
           name: _profiles[seeker.playerId]?.displayName ?? 'Player',
           subtitle: switch (seekerWon) {
             true => 'Caught everyone',
-            false => 'Hiders held out',
+            false =>
+              _reason == 'tasks_done'
+                  ? 'Hiders finished their tasks'
+                  : 'Hiders held out',
             null => 'Match ended early',
           },
           icon: Icons.search,
@@ -237,12 +250,15 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: _PlayerTile(
+            score: hider.score,
             name: _profiles[hider.playerId]?.displayName ?? 'Player',
             subtitle: hider.caughtAt != null
                 ? 'Caught after ${_formatDuration(_survivedSeconds(hider, activeAt, endedAt))}'
-                : hider.isDisconnected
-                ? 'Disconnected'
-                : 'Survived the whole match',
+                : uncaughtHiderLabel(
+                    reason: _reason,
+                    disconnected: hider.isDisconnected,
+                    seconds: _survivedSeconds(hider, activeAt, endedAt),
+                  ),
             icon: hider.caughtAt != null ? Icons.flash_on : Icons.verified_user,
           ),
         ),
@@ -278,6 +294,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: _PlayerTile(
+            score: seeker.score,
             name: _profiles[seeker.playerId]?.displayName ?? 'Player',
             subtitle: seeker.caughtAt == null
                 ? 'Original seeker'
@@ -297,10 +314,13 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: _PlayerTile(
+            score: hider.score,
             name: _profiles[hider.playerId]?.displayName ?? 'Player',
-            subtitle: hider.isDisconnected
-                ? 'Disconnected'
-                : 'Survived the whole match',
+            subtitle: uncaughtHiderLabel(
+              reason: _reason,
+              disconnected: hider.isDisconnected,
+              seconds: _survivedSeconds(hider, activeAt, endedAt),
+            ),
             icon: Icons.verified_user,
           ),
         ),
@@ -319,15 +339,6 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
     final seconds = end.difference(activeAt).inSeconds;
     return seconds < 0 ? 0 : seconds;
   }
-
-  String _formatDuration(int seconds) {
-    final minutes = seconds ~/ 60;
-    final remaining = seconds % 60;
-    if (minutes <= 0) {
-      return '${remaining}s';
-    }
-    return '${minutes}m ${remaining}s';
-  }
 }
 
 class _PlayerTile extends StatelessWidget {
@@ -335,11 +346,13 @@ class _PlayerTile extends StatelessWidget {
     required this.name,
     required this.subtitle,
     required this.icon,
+    this.score,
   });
 
   final String name;
   final String subtitle;
   final IconData icon;
+  final int? score;
 
   @override
   Widget build(BuildContext context) {
@@ -349,9 +362,43 @@ class _PlayerTile extends StatelessWidget {
         leading: Icon(icon, color: NexusTheme.accent),
         title: Text(name),
         subtitle: Text(subtitle),
+        trailing: score == null
+            ? null
+            : Text(
+                '$score pts',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
       ),
     );
   }
+}
+
+/// What a hider who was never caught gets on Results. Only a match that
+/// ran out of time is "survived the whole match"; a host ending it early or
+/// a task win cuts it short.
+String uncaughtHiderLabel({
+  required String? reason,
+  required bool disconnected,
+  required int seconds,
+}) {
+  if (disconnected) {
+    return 'Disconnected';
+  }
+  return switch (reason) {
+    'timeout' => 'Survived the whole match',
+    'host_ended' when seconds == 0 => 'Not caught · ended before the hunt',
+    'host_ended' => 'Not caught · host ended it at ${_formatDuration(seconds)}',
+    _ => 'Not caught in ${_formatDuration(seconds)}',
+  };
+}
+
+String _formatDuration(int seconds) {
+  final minutes = seconds ~/ 60;
+  final remaining = seconds % 60;
+  if (minutes <= 0) {
+    return '${remaining}s';
+  }
+  return '${minutes}m ${remaining}s';
 }
 
 extension<T> on Iterable<T> {
