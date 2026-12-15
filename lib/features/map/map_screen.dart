@@ -97,9 +97,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   }
 
   Point _toPoint(AppLocation location) {
-    return Point(
-      coordinates: Position(location.longitude, location.latitude),
-    );
+    return Point(coordinates: Position(location.longitude, location.latitude));
   }
 
   void _moveCamera(AppLocation location, {required bool animate}) {
@@ -227,7 +225,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           right: 16,
           bottom: 16,
           child: FloatingActionButton(
-            onPressed: _recentering ? null : () => _loadLocation(recenter: true),
+            onPressed: _recentering
+                ? null
+                : () => _loadLocation(recenter: true),
             tooltip: 'Recenter',
             child: _recentering
                 ? const SizedBox(
@@ -256,7 +256,8 @@ class _AccuracyOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final message = locationError?.message ??
+    final message =
+        locationError?.message ??
         (mapError != null
             ? 'Map failed to load: $mapError'
             : accuracyMeters == null

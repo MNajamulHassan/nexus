@@ -11,7 +11,10 @@ class LobbyService {
   Future<LobbySnapshot> createLobby(GameConfig config) async {
     final validation = config.validateSelf();
     if (validation != null) {
-      throw LobbyException(kind: LobbyErrorKind.validation, message: validation);
+      throw LobbyException(
+        kind: LobbyErrorKind.validation,
+        message: validation,
+      );
     }
 
     final game = await _repository.createGame(config);

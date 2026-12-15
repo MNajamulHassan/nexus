@@ -28,6 +28,7 @@ class GameZone {
     required this.polygon,
     this.name,
     this.color,
+    this.kind = 'hold',
   });
 
   final String id;
@@ -37,6 +38,9 @@ class GameZone {
 
   /// 'red' (seekers see it too) or 'green' (hiders only), for task zones.
   final String? color;
+
+  /// Task type: 'hold' (stay 20 s), or a 'wires' / 'sort' minigame.
+  final String kind;
 
   bool get isRedTask => type == ZoneType.task && color == 'red';
 }

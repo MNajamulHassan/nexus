@@ -8,6 +8,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../app/theme.dart';
+import '../../core/audio/sound_service.dart';
 import '../../core/auth/identity_providers.dart';
 import '../../core/game/game_providers.dart';
 import '../../core/game/join_code.dart';
@@ -20,6 +21,7 @@ import '../../models/game.dart';
 import '../../models/game_config.dart';
 import '../game_create/game_settings_form.dart';
 import 'edit_settings_sheet.dart';
+import '../tutorial/how_to_play.dart';
 
 class LobbyScreen extends ConsumerStatefulWidget {
   const LobbyScreen({super.key, required this.gameId});
@@ -32,6 +34,7 @@ class LobbyScreen extends ConsumerStatefulWidget {
 
 class _LobbyScreenState extends ConsumerState<LobbyScreen> {
   bool _busy = false;
+  bool _tutorialChecked = false;
 
   @override
   Widget build(BuildContext context) {
@@ -76,6 +79,18 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
 
     final isHost =
         userId != null && lobby.value?.snapshot.game.hostId == userId;
+    final lobbyGame = lobby.value?.snapshot.game;
+    // Players who join get the rules for this mode the first time.
+    if (lobbyGame != null && !_tutorialChecked) {
+      _tutorialChecked = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          unawaited(
+            showHowToPlayOnce(context, GameConfig.modeToWire(lobbyGame.mode)),
+          );
+        }
+      });
+    }
     // Back must not silently close the app: host is asked to cancel, a
     // player to leave.
     return PopScope(
@@ -89,6 +104,15 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
         appBar: AppBar(
           title: const Text('Lobby'),
           actions: [
+            if (lobbyGame != null)
+              IconButton(
+                tooltip: 'How to play',
+                onPressed: () => showHowToPlay(
+                  context,
+                  GameConfig.modeToWire(lobbyGame.mode),
+                ),
+                icon: const Icon(Icons.help_outline_rounded),
+              ),
             IconButton(
               tooltip: 'Refresh',
               onPressed: () => ref
@@ -194,6 +218,7 @@ class _LobbyScreenState extends ConsumerState<LobbyScreen> {
   }
 
   Future<void> _start() async {
+    SoundService.instance.play(Sfx.tap);
     setState(() => _busy = true);
     try {
       await ref.read(gameRepositoryProvider).startGame(widget.gameId);

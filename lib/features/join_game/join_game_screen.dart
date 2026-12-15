@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/theme.dart';
+import '../../core/audio/sound_service.dart';
 import '../../core/game/game_providers.dart';
 import '../../core/widgets/app_busy_button.dart';
 import '../../models/game.dart';
@@ -53,6 +54,7 @@ class _JoinGameScreenState extends ConsumerState<JoinGameScreen> {
       if (!mounted) {
         return;
       }
+      SoundService.instance.play(Sfx.tap);
       context.go('/lobby/$gameId');
     } on LobbyException catch (error) {
       if (!mounted) {

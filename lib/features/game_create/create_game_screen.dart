@@ -11,6 +11,7 @@ import '../../core/widgets/section_header.dart';
 import '../../models/game.dart';
 import '../../models/game_config.dart';
 import 'game_settings_form.dart';
+import '../tutorial/how_to_play.dart';
 
 class CreateGameScreen extends ConsumerStatefulWidget {
   const CreateGameScreen({super.key, this.initialMode = GameMode.hideAndSeek});
@@ -174,12 +175,30 @@ class _CreateGameScreenState extends ConsumerState<CreateGameScreen> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        showHowToPlayOnce(context, GameConfig.modeToWire(_mode));
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final mapResult = _mapResult;
 
     return Scaffold(
       appBar: AppBar(
         title: Text('New ${GameConfig.modeDisplayName(_mode)} game'),
+        actions: [
+          IconButton(
+            tooltip: 'How to play',
+            onPressed: () =>
+                showHowToPlay(context, GameConfig.modeToWire(_mode)),
+            icon: const Icon(Icons.help_outline_rounded),
+          ),
+        ],
       ),
       body: ListView(
         padding: NexusTheme.pagePadding,

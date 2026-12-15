@@ -16,6 +16,7 @@ import '../../core/maps/polygon_service.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/radar_loader.dart';
 import 'zombie_models.dart';
+import '../tutorial/how_to_play.dart';
 
 /// Singleplayer outdoor mode: walk from your current position to a
 /// player-chosen destination while zombies (simple chase AI) try to catch
@@ -63,6 +64,11 @@ class _ZombieScreenState extends ConsumerState<ZombieScreen> {
   void initState() {
     super.initState();
     _startLocationStream();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(showHowToPlayOnce(context, 'zombie'));
+      }
+    });
   }
 
   @override
@@ -446,7 +452,16 @@ class _ZombieScreenState extends ConsumerState<ZombieScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Zombie Mode')),
+      appBar: AppBar(
+        title: const Text('Zombie Mode'),
+        actions: [
+          IconButton(
+            tooltip: 'How to play',
+            onPressed: () => showHowToPlay(context, 'zombie'),
+            icon: const Icon(Icons.help_outline_rounded),
+          ),
+        ],
+      ),
       body: _buildBody(),
     );
   }
