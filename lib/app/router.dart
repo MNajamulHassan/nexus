@@ -126,19 +126,21 @@ final routerProvider = Provider<GoRouter>((ref) {
     ],
   );
 
-  // Soft background tune while picking a mode and setting up the match.
+  // Soft background tune on Home and while setting up the match.
   void syncMusic() {
     // The top match, not .uri: context.push leaves .uri on the screen below.
     final matches = router.routerDelegate.currentConfiguration;
     final path = matches.isEmpty ? '' : matches.last.matchedLocation;
     SoundService.instance.setMusic(
-      path.startsWith('/create-game') ||
+      path == '/' ||
+          path.startsWith('/create-game') ||
           path.startsWith('/join-game') ||
           path.startsWith('/lobby'),
     );
   }
 
   router.routerDelegate.addListener(syncMusic);
+  syncMusic();
   ref.onDispose(() => router.routerDelegate.removeListener(syncMusic));
   ref.onDispose(router.dispose);
   return router;

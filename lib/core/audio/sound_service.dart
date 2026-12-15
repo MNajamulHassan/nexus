@@ -64,6 +64,7 @@ class SoundService {
       // No storage: sound stays on for this run without being saved.
     }
     _ready = true;
+    _syncMusic(); // a screen may have asked for music before init finished
     // Never leave the music running in a pocket after the app is put away.
     AppLifecycleListener(
       onHide: () => _setAppVisible(false),
