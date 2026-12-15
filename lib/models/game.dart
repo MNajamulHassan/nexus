@@ -18,8 +18,13 @@ class GameRecord {
     this.endedAt,
     this.seekerMode = 'RANDOM',
     this.seekerPlayerId,
+    this.tasksRequired,
     this.pausedAt,
   });
+
+  /// Tasks the hiders must finish together to win (at least one red), or
+  /// null when the match has no task zones.
+  final int? tasksRequired;
 
   final String id;
   final String hostId;
@@ -61,6 +66,7 @@ class GameRecord {
       createdAt: DateTime.parse(row['created_at'] as String),
       startedAt: _optionalDate(row['started_at']),
       endedAt: _optionalDate(row['ended_at']),
+      tasksRequired: (row['tasks_required'] as num?)?.toInt(),
       hidingDurationSeconds: _asInt(row['hiding_duration_seconds']),
       matchDurationSeconds: _asInt(row['match_duration_seconds']),
       catchRadiusMeters: _asDouble(row['catch_radius_meters']),
@@ -307,10 +313,12 @@ class TaskCompletion {
     required this.playerId,
     required this.zoneId,
     required this.zoneName,
+    this.color,
   });
 
   final String eventId;
   final String? playerId;
   final String zoneId;
   final String? zoneName;
+  final String? color;
 }

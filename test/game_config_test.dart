@@ -30,7 +30,10 @@ void main() {
     expect(_validate(match: 14401), contains('Match duration'));
     expect(_validate(interval: 29), contains('Reveal interval'));
     expect(_validate(duration: 4), contains('Reveal duration'));
-    expect(_validate(duration: 601, interval: 3600), contains('Reveal duration'));
+    expect(
+      _validate(duration: 601, interval: 3600),
+      contains('Reveal duration'),
+    );
   });
 
   test('reveal duration must be shorter than the reveal interval', () {

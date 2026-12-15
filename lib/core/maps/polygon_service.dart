@@ -165,3 +165,36 @@ abstract final class PolygonService {
     return false;
   }
 }
+
+/// Outer rings of a GeoJSON Polygon or MultiPolygon, without the closing
+/// point. Anything else gives nothing.
+List<List<GeoPoint>> buildingOutlines(Object? geometry) {
+  if (geometry is! Map) {
+    return const [];
+  }
+  final coordinates = geometry['coordinates'];
+  final polygons = switch (geometry['type']) {
+    'Polygon' => [coordinates],
+    'MultiPolygon' => coordinates as List,
+    _ => const [],
+  };
+  final outlines = <List<GeoPoint>>[];
+  for (final polygon in polygons) {
+    final ring = [
+      for (final pair in (polygon as List).first as List)
+        GeoPoint(
+          longitude: ((pair as List)[0] as num).toDouble(),
+          latitude: (pair[1] as num).toDouble(),
+        ),
+    ];
+    if (ring.length > 1 &&
+        ring.first.longitude == ring.last.longitude &&
+        ring.first.latitude == ring.last.latitude) {
+      ring.removeLast();
+    }
+    if (ring.length >= 3) {
+      outlines.add(ring);
+    }
+  }
+  return outlines;
+}

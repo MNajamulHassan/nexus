@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- NexusTheme.background: the launch screen matches the app's first screen. -->
+    <color name="launch_cream">#FFF6E9</color>
+</resources>

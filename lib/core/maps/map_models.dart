@@ -27,22 +27,37 @@ class GameZone {
     required this.type,
     required this.polygon,
     this.name,
+    this.color,
+    this.kind = 'hold',
   });
 
   final String id;
   final ZoneType type;
   final MapPolygon polygon;
   final String? name;
+
+  /// 'red' (seekers see it too) or 'green' (hiders only), for task zones.
+  final String? color;
+
+  /// Task type: 'hold' (stay 20 s), or a 'wires' / 'sort' minigame.
+  final String kind;
+
+  bool get isRedTask => type == ZoneType.task && color == 'red';
 }
 
 class MapEditorResult {
   const MapEditorResult({
     required this.playable,
     required this.restrictedZones,
+    this.buildings = const [],
   });
 
   final GameZone playable;
   final List<GameZone> restrictedZones;
+
+  /// Building outlines near the play area, so the server keeps task zones
+  /// reachable from outside.
+  final List<List<GeoPoint>> buildings;
 }
 
 enum MapEditorMode { view, drawPlayableArea, drawRestrictedArea }

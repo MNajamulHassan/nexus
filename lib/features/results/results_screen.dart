@@ -3,11 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/theme.dart';
+import '../../core/audio/sound_service.dart';
 import '../../core/auth/auth_models.dart';
 import '../../core/auth/identity_providers.dart';
 import '../../core/game/game_providers.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_error_state.dart';
+import '../../core/widgets/radar_loader.dart';
 import '../../models/game.dart';
 import '../../models/game_config.dart';
 
@@ -22,6 +24,7 @@ class ResultsScreen extends ConsumerStatefulWidget {
 
 class _ResultsScreenState extends ConsumerState<ResultsScreen> {
   bool _loading = true;
+  bool _endSoundPlayed = false;
   String? _error;
   GameRecord? _game;
   List<GamePlayerRecord> _players = const [];
@@ -59,7 +62,9 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
       }
       setState(() {
         _loading = false;
-        _error = '$error';
+        _error = error is LobbyException
+            ? error.message
+            : 'Could not load the results. Check your connection.';
       });
     }
   }
@@ -77,7 +82,7 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
 
   Widget _buildBody(BuildContext context) {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: RadarLoader());
     }
     final error = _error;
     if (error != null) {
@@ -116,6 +121,10 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
     final bool? iWon = seekerWon == null || me == null
         ? null
         : seekerWon == me.isSeeker;
+    if (!_endSoundPlayed && iWon != null) {
+      _endSoundPlayed = true;
+      SoundService.instance.play(iWon ? Sfx.win : Sfx.lose);
+    }
     final anyDisconnected = _players.any((p) => p.isHider && p.isDisconnected);
     final color = switch (seekerWon) {
       true => NexusTheme.danger,
@@ -222,7 +231,10 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
           name: _profiles[seeker.playerId]?.displayName ?? 'Player',
           subtitle: switch (seekerWon) {
             true => 'Caught everyone',
-            false => 'Hiders held out',
+            false =>
+              _reason == 'tasks_done'
+                  ? 'Hiders finished their tasks'
+                  : 'Hiders held out',
             null => 'Match ended early',
           },
           icon: Icons.search,
@@ -242,9 +254,11 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
             name: _profiles[hider.playerId]?.displayName ?? 'Player',
             subtitle: hider.caughtAt != null
                 ? 'Caught after ${_formatDuration(_survivedSeconds(hider, activeAt, endedAt))}'
-                : hider.isDisconnected
-                ? 'Disconnected'
-                : 'Survived the whole match',
+                : uncaughtHiderLabel(
+                    reason: _reason,
+                    disconnected: hider.isDisconnected,
+                    seconds: _survivedSeconds(hider, activeAt, endedAt),
+                  ),
             icon: hider.caughtAt != null ? Icons.flash_on : Icons.verified_user,
           ),
         ),
@@ -302,9 +316,11 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
           child: _PlayerTile(
             score: hider.score,
             name: _profiles[hider.playerId]?.displayName ?? 'Player',
-            subtitle: hider.isDisconnected
-                ? 'Disconnected'
-                : 'Survived the whole match',
+            subtitle: uncaughtHiderLabel(
+              reason: _reason,
+              disconnected: hider.isDisconnected,
+              seconds: _survivedSeconds(hider, activeAt, endedAt),
+            ),
             icon: Icons.verified_user,
           ),
         ),
@@ -322,15 +338,6 @@ class _ResultsScreenState extends ConsumerState<ResultsScreen> {
     final end = player.caughtAt ?? endedAt;
     final seconds = end.difference(activeAt).inSeconds;
     return seconds < 0 ? 0 : seconds;
-  }
-
-  String _formatDuration(int seconds) {
-    final minutes = seconds ~/ 60;
-    final remaining = seconds % 60;
-    if (minutes <= 0) {
-      return '${remaining}s';
-    }
-    return '${minutes}m ${remaining}s';
   }
 }
 
@@ -364,6 +371,34 @@ class _PlayerTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// What a hider who was never caught gets on Results. Only a match that
+/// ran out of time is "survived the whole match"; a host ending it early or
+/// a task win cuts it short.
+String uncaughtHiderLabel({
+  required String? reason,
+  required bool disconnected,
+  required int seconds,
+}) {
+  if (disconnected) {
+    return 'Disconnected';
+  }
+  return switch (reason) {
+    'timeout' => 'Survived the whole match',
+    'host_ended' when seconds == 0 => 'Not caught · ended before the hunt',
+    'host_ended' => 'Not caught · host ended it at ${_formatDuration(seconds)}',
+    _ => 'Not caught in ${_formatDuration(seconds)}',
+  };
+}
+
+String _formatDuration(int seconds) {
+  final minutes = seconds ~/ 60;
+  final remaining = seconds % 60;
+  if (minutes <= 0) {
+    return '${remaining}s';
+  }
+  return '${minutes}m ${remaining}s';
 }
 
 extension<T> on Iterable<T> {

@@ -23,7 +23,8 @@ abstract final class JoinCode {
 abstract final class JoinQr {
   static const prefix = 'manhunt:join:';
 
-  static String encode(String joinCode) => '$prefix${JoinCode.normalize(joinCode)}';
+  static String encode(String joinCode) =>
+      '$prefix${JoinCode.normalize(joinCode)}';
 
   /// Returns the normalized join code, or null if [raw] is not a Manhunt
   /// lobby QR.

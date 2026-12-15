@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nexus/core/maps/map_models.dart';
+import 'package:nexus/core/maps/polygon_service.dart';
 import 'package:nexus/features/match/task_zones.dart';
 import 'package:nexus/models/game.dart';
 
@@ -45,4 +46,55 @@ void main() {
     expect(fresh.map((c) => c.eventId), ['b']);
   });
 
+  test('building outlines: outer rings only, closing point dropped', () {
+    final polygon = {
+      'type': 'Polygon',
+      'coordinates': [
+        [
+          [0, 0],
+          [1, 0],
+          [1, 1],
+          [0, 0],
+        ],
+        [
+          [0.2, 0.2],
+          [0.3, 0.2],
+          [0.3, 0.3],
+          [0.2, 0.2],
+        ],
+      ],
+    };
+    final multi = {
+      'type': 'MultiPolygon',
+      'coordinates': [
+        [
+          [
+            [0, 0],
+            [1, 0],
+            [1, 1],
+            [0, 0],
+          ],
+        ],
+        [
+          [
+            [5, 5],
+            [6, 5],
+            [6, 6],
+            [5, 5],
+          ],
+        ],
+      ],
+    };
+    expect(buildingOutlines(polygon), hasLength(1));
+    expect(buildingOutlines(polygon).single, hasLength(3));
+    expect(buildingOutlines(multi), hasLength(2));
+    expect(
+      buildingOutlines({
+        'type': 'Point',
+        'coordinates': [0, 0],
+      }),
+      isEmpty,
+    );
+    expect(buildingOutlines(null), isEmpty);
+  });
 }

@@ -8,7 +8,6 @@
 <path d="M80,64 L83.49,24.15 A40,40 0 0 1 100,29.36 Z" fill="#FFFFFF" fill-opacity="0.35"/>
 <path d="M80,64 L100,29.36 A40,40 0 0 1 110.64,38.29 Z" fill="#FFFFFF" fill-opacity="0.6"/>
 <path d="M80,64 L110.64,38.29" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
-<circle cx="97.4" cy="43.3" r="10" fill="none" stroke="#FFFFFF" stroke-width="2"/>
 <circle cx="97.4" cy="43.3" r="6" fill="#7A58EA" stroke="#1E2140" stroke-width="3"/>
 <path d="M80,130 C66,108 40,92 40,64 A40,40 0 1 1 120,64 C120,92 94,108 80,130 Z" fill="none" stroke="#1E2140" stroke-width="4" stroke-linejoin="round"/>
 <polygon points="0,-13 10,10 0,5 -10,10" transform="translate(80,64) rotate(40)" fill="#FF5A36" stroke="#1E2140" stroke-width="3" stroke-linejoin="round"/>

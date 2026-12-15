@@ -5,7 +5,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app/app.dart';
 import 'app/theme.dart';
+import 'core/audio/sound_service.dart';
 import 'core/constants/env.dart';
+import 'features/onboarding/boot_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -35,10 +37,23 @@ Future<void> main() async {
     return;
   }
 
+  // Startup takes a moment: show the animated logo instead of a blank screen.
+  runApp(
+    MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: NexusTheme.light,
+      home: const Scaffold(
+        body: SafeArea(child: Center(child: BootBrand())),
+      ),
+    ),
+  );
+
   await Supabase.initialize(
     url: AppEnv.supabaseUrl,
     publishableKey: AppEnv.supabasePublishableKey,
   );
+
+  await SoundService.instance.init();
 
   runApp(const ProviderScope(child: NexusApp()));
 }

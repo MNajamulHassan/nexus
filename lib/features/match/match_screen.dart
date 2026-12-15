@@ -11,6 +11,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../app/debug_config.dart';
 import '../../app/theme.dart';
+import '../../core/audio/sound_service.dart';
 import '../../core/auth/auth_models.dart';
 import '../../core/auth/identity_providers.dart';
 import '../../core/constants/env.dart';
@@ -23,8 +24,10 @@ import '../../core/maps/map_style_service.dart';
 import '../../core/maps/polygon_service.dart';
 import '../../core/widgets/app_card.dart';
 import '../../core/widgets/app_error_state.dart';
+import '../../core/widgets/radar_loader.dart';
 import '../../models/game.dart';
 import '../../models/game_config.dart';
+import '../tasks/task_minigames.dart';
 import 'last_pings.dart';
 import 'task_zones.dart';
 
@@ -88,10 +91,18 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
   /// TASK_COMPLETED events already seen. Null until the first fetch seeds
   /// it, so tasks finished before this screen opened stay quiet.
   Set<String>? _seenTaskEvents;
-  Set<String> _myFinishedTasks = const {};
+
+  /// Task zones the team has finished; they vanish from the map.
+  Set<String> _doneTasks = const {};
+  bool _redTaskDone = false;
+
+  /// The role the zones were last loaded for: green zones are for hiders
+  /// only, so an infected hider turned seeker loads them again.
+  String? _zonesRole;
   String? _taskRunningZoneId;
   DateTime? _taskDoneAt;
   bool _taskBusy = false;
+  bool _wasRevealActive = false;
   Map<String, PlayerProfile> _profiles = const {};
   AppLocation? _myLocation;
   Point? _initialCenter;
@@ -222,6 +233,13 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
         _goToResults();
         return;
       }
+      final startedAt = game.startedAt;
+      // Only when the match just began, not on every reopen during hiding.
+      if (game.status == 'HIDING_PHASE' &&
+          startedAt != null &&
+          _serverNow.difference(startedAt).inSeconds < 15) {
+        SoundService.instance.play(Sfx.matchStart);
+      }
 
       await explainLocationIfNeeded(context, ref.read(locationServiceProvider));
       if (!mounted) {
@@ -232,6 +250,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
         if (mounted) {
           setState(() {});
           _checkTaskHold();
+          _checkRevealStart();
         }
       });
       _syncTimer = Timer.periodic(const Duration(seconds: 3), (_) => _tick());
@@ -251,7 +270,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
       }
       setState(() {
         _loading = false;
-        _error = '$error';
+        _error = _friendlyError(error);
       });
     }
   }
@@ -296,6 +315,9 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
         .where((p) => p.isHider)
         .map((p) => p.playerId)
         .toSet();
+    if (_game?.status == 'HIDING_PHASE' && game.status == 'ACTIVE') {
+      SoundService.instance.play(Sfx.huntStart);
+    }
     setState(() {
       _game = game;
       _players = players;
@@ -309,6 +331,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
       final name =
           _profiles[newlyEliminated.first.playerId]?.displayName ?? 'A hider';
       _showCatchBanner('$name was caught!');
+      _playCatchSound(players, newlyEliminated);
     }
 
     if (game.mode == GameMode.infected) {
@@ -316,6 +339,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
           .where((p) => p.isSeeker && previouslyHiderIds.contains(p.playerId))
           .toList();
       if (newlyInfected.isNotEmpty) {
+        _playCatchSound(players, newlyInfected);
         final myId = _userId;
         if (myId != null && newlyInfected.any((p) => p.playerId == myId)) {
           _showCatchBanner('You were infected - you are now a seeker');
@@ -414,7 +438,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
       // the error instead of swallowing it outright — this is exactly the
       // kind of failure that otherwise looks like "nothing is happening."
       if (mounted) {
-        setState(() => _visibilityNotice = '$error');
+        setState(() => _visibilityNotice = _friendlyError(error));
       }
     }
     if (teammatesFuture != null) {
@@ -426,6 +450,10 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     } else if (_teammates.isNotEmpty) {
       setState(() => _teammates = const {});
     }
+    if (mine != null && mine.role != _zonesRole) {
+      _zonesRole = mine.role;
+      unawaited(_reloadZones());
+    }
     final myLocation = _myLocation;
     if (myLocation != null) {
       // Role (and therefore marker colour / catch-radius visibility) may
@@ -436,9 +464,23 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     unawaited(_redrawHiders());
     unawaited(_redrawSeekerMarkers());
     unawaited(_drawCatchRadius());
-    if (game.status == 'ACTIVE' &&
-        _zones.any((zone) => zone.type == ZoneType.task)) {
+    if (game.status == 'ACTIVE' && game.tasksRequired != null) {
       unawaited(_refreshTasks());
+    }
+  }
+
+  Future<void> _reloadZones() async {
+    try {
+      final zones = await ref
+          .read(gameRepositoryProvider)
+          .fetchZones(widget.gameId);
+      if (!mounted) {
+        return;
+      }
+      setState(() => _zones = zones);
+      await _drawZones();
+    } catch (_) {
+      // The old zones stay up; the next completion or role change retries.
     }
   }
 
@@ -456,21 +498,40 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
           : newCompletions(all, seen);
       setState(() {
         _seenTaskEvents = {for (final c in all) c.eventId};
-        _myFinishedTasks = {
-          for (final c in all)
-            if (c.playerId == _userId) c.zoneId,
-        };
+        _doneTasks = {for (final c in all) c.zoneId};
+        _redTaskDone = all.any((c) => c.color == 'red');
       });
       if (fresh.isNotEmpty) {
         final last = fresh.last;
         final who = last.playerId == _userId
             ? 'You'
             : _profiles[last.playerId]?.displayName ?? 'A hider';
-        _showCatchBanner('$who finished ${last.zoneName ?? 'a task'}');
+        final required = _game?.tasksRequired;
+        final mine = _myPlayer;
+        if (mine?.isSeeker == true && fresh.any((c) => c.color == 'red')) {
+          SoundService.instance.play(Sfx.redAlert);
+        } else if (mine?.isHider == true && last.playerId != _userId) {
+          SoundService.instance.play(Sfx.teammateTask);
+        }
+        _showCatchBanner(
+          '$who finished ${last.zoneName ?? 'a task'}'
+          '${required == null ? '' : ' · ${all.length}/$required'}',
+        );
+        unawaited(_reloadZones());
       }
     } catch (_) {
       // The next tick retries; the alert only arrives a little late.
     }
+  }
+
+  String? get _taskProgress {
+    final required = _game?.tasksRequired;
+    if (required == null) {
+      return null;
+    }
+    final done = _doneTasks.length;
+    return 'Tasks $done/$required'
+        '${_redTaskDone ? '' : ' · a red one still needed'}';
   }
 
   /// The unfinished task zone this hider is standing in, if any.
@@ -485,29 +546,38 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     return openTaskZoneAt(
       _zones,
       GeoPoint(longitude: location.longitude, latitude: location.latitude),
-      _myFinishedTasks,
+      _doneTasks,
     );
   }
 
   Future<void> _startTask(GameZone zone) async {
     setState(() => _taskBusy = true);
     try {
+      // The server checks its last stored fix; send ours so a hider who just
+      // walked in is not told they are outside.
+      if (_myLocation case final location?) {
+        await _reportLocation(location);
+      }
       final hold = await ref
           .read(gameRepositoryProvider)
           .startTask(widget.gameId, zone.id);
       if (!mounted) {
         return;
       }
+      SoundService.instance.play(Sfx.taskStart);
+      // +1 s so the server's own hold clock has surely run out.
+      final doneAt = DateTime.now().add(hold + const Duration(seconds: 1));
+      final isMinigame = zone.kind != 'hold';
       setState(() {
         _taskRunningZoneId = zone.id;
-        // +1 s so the server's own 20 s clock has surely run out.
-        _taskDoneAt = DateTime.now().add(hold + const Duration(seconds: 1));
+        // A minigame finishes when it is solved, not when the clock runs out.
+        _taskDoneAt = isMinigame ? null : doneAt;
       });
-    } on LobbyException catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+      if (isMinigame) {
+        unawaited(_playMinigame(zone, doneAt));
       }
+    } on LobbyException catch (error) {
+      _showError(error);
     } finally {
       if (mounted) {
         setState(() => _taskBusy = false);
@@ -515,25 +585,80 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     }
   }
 
+  /// Set while a minigame is open; firing it closes the minigame.
+  ValueNotifier<bool>? _minigameCancel;
+
+  void _resetTask(String banner) {
+    _minigameCancel?.value = true;
+    setState(() {
+      _taskRunningZoneId = null;
+      _taskDoneAt = null;
+    });
+    _showCatchBanner(banner);
+  }
+
+  Future<void> _playMinigame(GameZone zone, DateTime doneAt) async {
+    final cancel = _minigameCancel = ValueNotifier(false);
+    final solved = await showTaskMinigame(context, zone.kind, cancel: cancel);
+    if (identical(_minigameCancel, cancel)) {
+      _minigameCancel = null;
+    }
+    cancel.dispose();
+    if (!mounted || _taskRunningZoneId != zone.id) {
+      return; // Walked out of the zone meanwhile; already reset.
+    }
+    setState(() {
+      if (solved) {
+        _taskDoneAt = doneAt;
+      } else {
+        _taskRunningZoneId = null;
+      }
+    });
+  }
+
   /// Called every second: finishes a hold that ran its time, or drops one
   /// the hider walked out of.
   void _checkTaskHold() {
     final zoneId = _taskRunningZoneId;
     final doneAt = _taskDoneAt;
-    if (zoneId == null || doneAt == null || _taskBusy) {
+    if (zoneId == null || _taskBusy) {
+      return;
+    }
+    if (_game?.isPaused == true) {
+      // The server refuses tasks while paused and its hold clock keeps going.
+      _resetTask('Match paused - start the task again after');
       return;
     }
     if (_openTaskZone?.id != zoneId) {
-      setState(() {
-        _taskRunningZoneId = null;
-        _taskDoneAt = null;
-      });
-      _showCatchBanner('You left the task zone - start again');
+      _resetTask('You left the task zone - start again');
       return;
     }
-    if (!DateTime.now().isBefore(doneAt)) {
+    if (doneAt != null && !DateTime.now().isBefore(doneAt)) {
       unawaited(_completeTask(zoneId));
     }
+  }
+
+  /// Pings once as each reveal window opens (hiders exposed).
+  void _checkRevealStart() {
+    final active = _revealActive && _game?.status == 'ACTIVE';
+    if (active && !_wasRevealActive) {
+      SoundService.instance.play(Sfx.reveal);
+    }
+    _wasRevealActive = active;
+  }
+
+  /// Bad news for the hider who was caught (and their side), good news for
+  /// the seekers.
+  void _playCatchSound(
+    List<GamePlayerRecord> players,
+    List<GamePlayerRecord> caught,
+  ) {
+    final userId = _userId;
+    final mine = userId == null ? null : _lookup(players, userId);
+    final iWasCaught = caught.any((p) => p.playerId == userId);
+    SoundService.instance.play(
+      !iWasCaught && mine?.isSeeker == true ? Sfx.catchMade : Sfx.caught,
+    );
   }
 
   Future<void> _completeTask(String zoneId) async {
@@ -542,14 +667,12 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
       await ref
           .read(gameRepositoryProvider)
           .completeTask(widget.gameId, zoneId);
+      SoundService.instance.play(Sfx.taskDone);
       if (mounted) {
-        setState(() => _myFinishedTasks = {..._myFinishedTasks, zoneId});
+        setState(() => _doneTasks = {..._doneTasks, zoneId});
       }
     } on LobbyException catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
-      }
+      _showError(error);
     } finally {
       if (mounted) {
         setState(() {
@@ -565,6 +688,14 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
   Future<void> _catchHider(String hiderId) async {
     await ref.read(gameRepositoryProvider).attemptCatch(widget.gameId, hiderId);
     unawaited(_tick());
+  }
+
+  void _showError(LobbyException error) {
+    if (mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error.message)));
+    }
   }
 
   bool get _isHost {
@@ -602,10 +733,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
         setState(() => _game = game);
       }
     } on LobbyException catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
-      }
+      _showError(error);
     } finally {
       if (mounted) {
         setState(() => _pausing = false);
@@ -901,7 +1029,8 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
       final color = switch (zone.type) {
         ZoneType.playable => NexusTheme.accent,
         ZoneType.restricted => NexusTheme.restricted,
-        ZoneType.task => NexusTheme.task,
+        ZoneType.task =>
+          zone.isRedTask ? NexusTheme.taskRed : NexusTheme.taskGreen,
       };
       final outline = PolygonService.toLineString(
         PolygonService.closedRing(vertices),
@@ -919,8 +1048,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
             fillColor: color.toARGB32(),
             fillOpacity: isPlayable
                 ? 0.05
-                : zone.type == ZoneType.task &&
-                      _myFinishedTasks.contains(zone.id)
+                : zone.type == ZoneType.task && _doneTasks.contains(zone.id)
                 ? 0.12
                 : 0.3,
             fillOutlineColor: color.toARGB32(),
@@ -1504,7 +1632,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
 
   Widget _buildBody() {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: RadarLoader());
     }
     final error = _error;
     if (error != null) {
@@ -1530,7 +1658,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const CircularProgressIndicator(),
+              const RadarLoader(),
               const SizedBox(height: 16),
               Text(
                 _locationNotice ?? 'Waiting for GPS…',
@@ -1629,6 +1757,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
                               ? 'Paused by the host. Timers are frozen.'
                               : _boundsNotice ?? _locationNotice,
                           visibilityNotice: _visibilityNotice,
+                          taskProgress: _taskProgress,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -1729,6 +1858,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
             bottom: insets.bottom + 16,
             child: _TaskCard(
               zoneName: zone.name ?? 'Task',
+              kind: zone.kind,
               secondsLeft: zone.id == _taskRunningZoneId && _taskDoneAt != null
                   ? math.max(
                       0,
@@ -1818,19 +1948,19 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
   }
 }
 
-/// Hold for ~5 continuous seconds to catch a nearby hider. Releasing early
-/// cancels the attempt; the server still validates the catch regardless.
 /// Shown to a hider standing in an unfinished task zone: start the hold,
 /// then a countdown while they stay inside.
 class _TaskCard extends StatelessWidget {
   const _TaskCard({
     required this.zoneName,
+    required this.kind,
     required this.secondsLeft,
     required this.busy,
     required this.onStart,
   });
 
   final String zoneName;
+  final String kind;
 
   /// Null until the hold has started.
   final int? secondsLeft;
@@ -1857,8 +1987,15 @@ class _TaskCard extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             left == null
-                ? 'Stay inside for 20 seconds to finish this task. '
-                      'Seekers are told when you do.'
+                ? switch (kind) {
+                    'wires' =>
+                      'Fix the wiring on your phone while you stay '
+                          'inside.',
+                    'sort' =>
+                      'Sort the colours on your phone while you stay '
+                          'inside.',
+                    _ => 'Stay inside for 20 seconds to finish this task.',
+                  }
                 : left > 0
                 ? 'Hold here... ${left}s'
                 : 'Finishing...',
@@ -1872,7 +2009,7 @@ class _TaskCard extends StatelessWidget {
             )
           else
             LinearProgressIndicator(
-              value: 1 - left / 21,
+              value: kind == 'hold' ? 1 - left / 21 : null,
               color: NexusTheme.task,
               backgroundColor: NexusTheme.pocket,
             ),
@@ -1882,6 +2019,8 @@ class _TaskCard extends StatelessWidget {
   }
 }
 
+/// Hold for ~5 continuous seconds to catch a nearby hider. Releasing early
+/// cancels the attempt; the server still validates the catch regardless.
 class _HoldToCatchButton extends StatefulWidget {
   const _HoldToCatchButton({
     super.key,
@@ -1940,8 +2079,9 @@ class _HoldToCatchButtonState extends State<_HoldToCatchButton>
       await widget.onCatch();
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$error')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(_friendlyError(error))));
       }
     } finally {
       if (mounted) {
@@ -2023,6 +2163,11 @@ class _HoldToCatchButtonState extends State<_HoldToCatchButton>
   }
 }
 
+/// Players see the repository's own message; anything else (a dropped
+/// connection, often wrapped in a ParallelWaitError) gets a plain sentence.
+String _friendlyError(Object error) =>
+    error is LobbyException ? error.message : 'Connection problem. Retrying...';
+
 String _formatClock(int totalSeconds) {
   final minutes = totalSeconds ~/ 60;
   final seconds = totalSeconds % 60;
@@ -2093,7 +2238,11 @@ class _BrandHud extends StatelessWidget {
     required this.lastPingSeconds,
     required this.locationNotice,
     required this.visibilityNotice,
+    this.taskProgress,
   });
+
+  /// e.g. "Tasks 2/5 · a red one still needed".
+  final String? taskProgress;
 
   final GameRecord? game;
   final String? myRole;
@@ -2216,6 +2365,14 @@ class _BrandHud extends StatelessWidget {
                   ?.copyWith(fontSize: 12),
             ),
           ],
+          if (taskProgress != null && status == 'ACTIVE' && !eliminated) ...[
+            const SizedBox(height: 4),
+            Text(
+              taskProgress!,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+          ],
           if (visibilityNotice != null) ...[
             const SizedBox(height: 4),
             Text(
@@ -2336,9 +2493,18 @@ class _LegendPanel extends StatelessWidget {
           ],
           const SizedBox(height: 6),
           const _LegendRow(
-            swatch: _LegendDot(color: NexusTheme.task),
-            label: 'TASK ZONE',
+            swatch: _LegendDot(color: NexusTheme.taskRed),
+            label: 'RED TASK',
+            sublabel: 'SEEKERS SEE IT',
           ),
+          if (myRole == 'HIDER') ...[
+            const SizedBox(height: 6),
+            const _LegendRow(
+              swatch: _LegendDot(color: NexusTheme.taskGreen),
+              label: 'GREEN TASK',
+              sublabel: 'HIDERS ONLY',
+            ),
+          ],
           const SizedBox(height: 6),
           _LegendRow(
             swatch: _LegendOutlineSquare(color: NexusTheme.accent),

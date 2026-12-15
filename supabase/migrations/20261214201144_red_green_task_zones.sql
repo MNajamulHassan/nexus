@@ -1,5 +1,14 @@
--- Pulled from the live database (supabase_migrations.schema_migrations,
--- version 20261214201144). It was applied directly before being committed.
+-- Red and green task zones, and a task win for hiders.
+--
+-- * Red zones are seen by everyone; green zones only by hiders. A match has
+--   one more red zone than seekers, so one seeker can't guard them all.
+-- * A finished zone is done for the whole team and disappears from the map.
+-- * Hiders win when the team has finished games.tasks_required zones,
+--   including at least one red one.
+-- * Zones are kept reachable: at least 40% of a zone must be outside the
+--   building outlines the host's map supplied, so a zone on a building
+--   always reaches open ground.
+
 alter table public.games
   add column if not exists tasks_required integer,
   add column if not exists building_footprints geography;
@@ -8,6 +17,7 @@ alter table public.game_zones
   add column if not exists completed_at timestamptz,
   add column if not exists completed_by uuid references public.profiles(id) on delete set null;
 
+-- Seekers must not read green zones straight from the table either.
 drop policy if exists game_zones_select_same_game on public.game_zones;
 create policy game_zones_select_same_game on public.game_zones
   for select using (
@@ -24,6 +34,8 @@ create policy game_zones_select_same_game on public.game_zones
     )
   );
 
+-- BUILDING entries are not zones: they are merged into
+-- games.building_footprints and only used to place task zones.
 create or replace function public.replace_game_zones(p_game_id uuid, p_zones jsonb)
 returns setof public.game_zones
 language plpgsql
@@ -77,6 +89,7 @@ begin
     end if;
 
     if v_type = 'BUILDING' then
+      -- Map data can be messy; repair it or skip it, never fail the save.
       begin
         v_building := st_collectionextract(st_makevalid(
           st_setsrid(st_geomfromgeojson((v_zone -> 'geometry')::text), 4326)), 3);
@@ -137,6 +150,10 @@ $$;
 
 drop function if exists public.task_zone_spots(geography, geometry, integer);
 
+-- Up to p_count 12 m circles inside the play area, clear of restricted
+-- zones, 40 m apart, each with at least 40% of its area off buildings.
+-- shortcut: a zone half on open ground inside a closed courtyard still
+-- passes; add a check against the street network if that shows up.
 create or replace function public.task_zone_spots(
   p_playable geography,
   p_blocked geometry,
@@ -248,13 +265,17 @@ begin
       status = 'ACTIVE'
   where game_id = p_game_id;
 
+  -- One seeker at the start, so 2 red zones. Hiders need one task more than
+  -- there are hiders (at most 8), one of them red; there is one green zone
+  -- per required task, so they can always skip a red the seeker guards.
+  -- Small areas get fewer zones (one per 3000 m2), reds placed first.
   delete from public.game_zones where game_id = p_game_id and type = 'TASK';
 
   select geometry into v_playable from public.game_zones
   where game_id = p_game_id and type = 'PLAYABLE' limit 1;
 
   v_red := 2;
-  v_required := least(8, v_player_count);
+  v_required := least(8, v_player_count);  -- hiders + 1
 
   if v_playable is not null then
     select st_union(geometry::geometry) into v_blocked
@@ -273,6 +294,7 @@ begin
   end if;
 
   v_greens := greatest(0, v_placed - v_red);
+  -- Never ask for more than one red plus every green that fit.
   v_required := case when v_placed = 0 then null
     else least(v_required, v_greens + 1) end;
 
@@ -290,6 +312,7 @@ $$;
 
 drop function if exists public.fetch_game_zones(uuid);
 
+-- Finished task zones are gone; green ones only go to hiders.
 create function public.fetch_game_zones(p_game_id uuid)
 returns table (id uuid, type text, name text, geojson text, color text)
 language plpgsql
@@ -418,6 +441,7 @@ declare
   v_done integer;
   v_red_done integer;
 begin
+  -- Lock the match first so two hiders finishing at once are counted once.
   select * into v_game from public.games where id = p_game_id for update;
 
   v_error := public.task_zone_check(p_game_id, p_zone_id);
@@ -430,6 +454,8 @@ begin
   if v_run.zone_id is null then
     return jsonb_build_object('error', 'Start the task first');
   end if;
+  -- shortcut: only the start and end positions are checked, not every fix
+  -- in between; add a mid-hold check if players start walking out and back.
   if now() - v_run.started_at < interval '20 seconds' then
     return jsonb_build_object('error', 'Keep holding the zone a little longer');
   end if;

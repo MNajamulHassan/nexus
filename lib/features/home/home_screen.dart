@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/theme.dart';
+import '../../core/audio/sound_service.dart';
 import '../../core/auth/identity_providers.dart';
 import '../../core/game/game_providers.dart';
 import '../../core/widgets/app_card.dart';
@@ -42,6 +43,16 @@ class HomeScreen extends ConsumerWidget {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(NexusTheme.appName, style: text.headlineSmall),
+                ),
+                ValueListenableBuilder<bool>(
+                  valueListenable: SoundService.instance.enabled,
+                  builder: (context, on, _) => IconButton(
+                    tooltip: on ? 'Sound on' : 'Sound off',
+                    isSelected: on,
+                    icon: const Icon(Icons.volume_off_outlined),
+                    selectedIcon: const Icon(Icons.volume_up_outlined),
+                    onPressed: () => SoundService.instance.setEnabled(!on),
+                  ),
                 ),
                 // Debug-only shortcuts to screens with no real entry point
                 // of their own — never shown in a release build.

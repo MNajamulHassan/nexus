@@ -62,16 +62,17 @@ class _GpsTestScreenState extends ConsumerState<GpsTestScreen> {
             children: [
               Text(
                 'Location is used only while this screen is open to verify GPS. Background tracking is not enabled.',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: colors.onSurface.withValues(alpha: 0.75),
-                ),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: colors.onSurface.withValues(alpha: 0.75)),
               ),
               const SizedBox(height: 24),
               Expanded(child: _buildBody(context)),
               const SizedBox(height: 16),
               FilledButton(
                 onPressed: _loading ? null : _refreshLocation,
-                child: Text(_loading ? 'Reading location…' : 'Refresh Location'),
+                child: Text(
+                  _loading ? 'Reading location…' : 'Refresh Location',
+                ),
               ),
             ],
           ),
@@ -99,8 +100,9 @@ class _GpsTestScreenState extends ConsumerState<GpsTestScreen> {
             child: const Text('Open Location Settings'),
           ),
           LocationErrorKind.permissionDeniedForever => OutlinedButton(
-            onPressed: () =>
-                _openSettings(ref.read(locationServiceProvider).openAppSettings),
+            onPressed: () => _openSettings(
+              ref.read(locationServiceProvider).openAppSettings,
+            ),
             child: const Text('Open App Settings'),
           ),
           _ => null,
@@ -119,8 +121,14 @@ class _LocationDetails extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListView(
       children: [
-        _ValueRow(label: 'Latitude', value: location.latitude.toStringAsFixed(6)),
-        _ValueRow(label: 'Longitude', value: location.longitude.toStringAsFixed(6)),
+        _ValueRow(
+          label: 'Latitude',
+          value: location.latitude.toStringAsFixed(6),
+        ),
+        _ValueRow(
+          label: 'Longitude',
+          value: location.longitude.toStringAsFixed(6),
+        ),
         _ValueRow(
           label: 'Accuracy',
           value: location.accuracyMeters == null
@@ -139,8 +147,14 @@ class _LocationDetails extends StatelessWidget {
               ? 'Unavailable'
               : '${location.speedMetersPerSecond!.toStringAsFixed(1)} m/s',
         ),
-        _ValueRow(label: 'Timestamp', value: _formatTimestamp(location.timestamp)),
-        _ValueRow(label: 'Precision', value: _precisionLabel(location.precision)),
+        _ValueRow(
+          label: 'Timestamp',
+          value: _formatTimestamp(location.timestamp),
+        ),
+        _ValueRow(
+          label: 'Precision',
+          value: _precisionLabel(location.precision),
+        ),
       ],
     );
   }
@@ -195,4 +209,3 @@ class _ValueRow extends StatelessWidget {
     );
   }
 }
-

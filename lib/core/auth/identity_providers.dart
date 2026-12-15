@@ -30,7 +30,9 @@ class PlayerIdentityController extends AsyncNotifier<PlayerIdentity> {
 
   Future<PlayerIdentity> _bootstrap() async {
     final user = await ref.read(authServiceProvider).ensureSignedIn();
-    final profile = await ref.read(profileRepositoryProvider).loadCurrent(user.id);
+    final profile = await ref
+        .read(profileRepositoryProvider)
+        .loadCurrent(user.id);
     return PlayerIdentity(userId: user.id, profile: profile);
   }
 
