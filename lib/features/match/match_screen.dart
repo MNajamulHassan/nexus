@@ -1387,9 +1387,31 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
     );
   }
 
-  /// Moves the radar sweep onto the catch radius. Runs on every camera move
-  /// and location fix; the ring itself stays a map line so it never drifts.
+  bool _radarBusy = false;
+  bool _radarDirty = false;
+
+  /// Moves the radar sweep onto the catch radius on camera moves and location
+  /// fixes. Camera events arrive every frame while the map follows the
+  /// player, and each measure is a call on Android's main thread, so only one
+  /// runs at a time (at most ~20 a second) and extra requests are merged.
   Future<void> _updateRadar() async {
+    if (_radarBusy) {
+      _radarDirty = true;
+      return;
+    }
+    _radarBusy = true;
+    try {
+      do {
+        _radarDirty = false;
+        await _measureRadar();
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      } while (_radarDirty && mounted);
+    } finally {
+      _radarBusy = false;
+    }
+  }
+
+  Future<void> _measureRadar() async {
     final map = _mapboxMap;
     final location = _myLocation;
     final game = _game;
