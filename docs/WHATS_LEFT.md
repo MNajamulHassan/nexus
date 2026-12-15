@@ -3,7 +3,7 @@
 Written 2026-12-15 (night before the presentation). Ordered by what matters
 most. "Done tonight" lists what changed so you can say it confidently.
 
-## Done tonight (uncommitted in `nexus/`, not pushed)
+## Done tonight (all merged into `main` and pushed)
 
 - **Task minigames:** task zones now come in three kinds, hold 20 s, connect
   the wires, sort the colours, mixed in every match. Server migration
@@ -11,7 +11,8 @@ most. "Done tonight" lists what changed so you can say it confidently.
 - **Results fix:** "Survived the whole match" only when time ran out; an early
   end says "host ended it at 2m 52s".
 - **How to play cards** per mode, first time automatically, `?` to reopen.
-- **Sound effects** (12, our own) with an on/off switch on Home.
+- **Sound effects** (15, our own) plus soft setup music on the create, join
+  and lobby screens, with an on/off switch on Home.
 - **Animated logo at startup**, cream launch screen, white halo removed from
   the logo and every app icon.
 - **Teammate's main (PR #8: pause, scoring, out-of-bounds warning, cleanup,
@@ -19,17 +20,14 @@ most. "Done tonight" lists what changed so you can say it confidently.
 - **Review fixes:** the minigame closes if you leave the zone, pause cancels a
   running task, a fresh GPS fix is sent before starting a task, friendly
   error text instead of raw exceptions, start sound no longer replays.
-- **Release APKs 1.3.0** in `presentation/apks/` (arm64 55 MB; universal 148 MB).
+- **Releases v1.3.0 and v1.3.1** on GitHub, APKs also in `presentation/apks/`
+  (1.3.1 arm64 56 MB; universal 149 MB). New 20 s trailer in `docs/trailer.mp4`.
 - **Checked on the emulator:** hider tasks and both minigames, seeker
   catches to a seeker win, host ending early, results. 37 tests pass.
 
 ## Must do before or right after the presentation
 
-1. **Commit and push tonight's work.** Nothing is committed (commits need your
-   OK). Main's changes are already in the files, but git doesn't know that, so
-   PR #7 will still need `git merge origin/main`. Expect one conflict:
-   `supabase/migrations/20261214201144_red_green_task_zones.sql`. Keep this
-   branch's version, which matches the live database.
+1. ~~Commit and push tonight's work.~~ Done: PR #7 merged into main.
 2. **Install the arm64 APK on the demo phones and play one match outdoors**
    with 2+ real phones. Emulators can't test real GPS drift.
 3. **Release signing.** The APKs are signed with the debug key (fine for

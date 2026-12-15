@@ -68,6 +68,29 @@ Modes:
 
 The host can also **pause**: all timers freeze for everyone.
 
+### Sounds (what the audience will hear)
+
+Every sound is our own, synthesised by `tools/make_sounds.py` (no samples, no
+third-party audio). They follow the phone's **media volume** (not the
+ringer), never pause the player's own music, and the speaker icon on Home
+turns them all off.
+
+| When | Sound |
+|---|---|
+| Creating, joining or waiting in a lobby | Soft looping **setup music** (quiet, 25% volume). Stops when the match starts, the app goes to the background, or sound is off |
+| Picking a mode on Home | Mode-select chime |
+| Swiping the How to play cards | Card flip |
+| Joining a lobby, pressing Start, tapping in a minigame | Tap |
+| Match starts (only in its first 15 s, so reopening the app doesn't replay it) | Match start |
+| Hiding time ends | Hunt start |
+| A reveal window opens | Reveal ping |
+| Starting a task / finishing your task | Task start / task done |
+| A teammate finishes a task (hiders) | Teammate task |
+| A red task is finished (seeker) | Red alert |
+| Seeker catches someone / you get caught | Catch / caught |
+| A catch attempt fails (out of range, etc.) | Failed catch |
+| Results screen | Win or lose |
+
 ---
 
 ## 3. Task zones (the newest feature)
@@ -118,7 +141,7 @@ flowchart LR
 | `core/game/` | **`game_repository.dart`**: the only place that talks to the server. One Dart method per server function. Also the lobby controller (live lobby via Realtime) |
 | `core/location/` | GPS stream, permission prompts, fallback when Google's accuracy prompt is declined |
 | `core/maps/` | Map styles, zone/polygon models, point-in-polygon maths |
-| `core/audio/` | `SoundService`: 12 sound effects (made by `tools/make_sounds.py`, no third-party audio) and the on/off switch |
+| `core/audio/` | `SoundService`: 15 sound effects plus looping setup music (all made by `tools/make_sounds.py`, no third-party audio) and the on/off switch. `app/router.dart` turns the music on for the create, join and lobby screens |
 | `core/widgets/` | Shared pieces: cards, busy button, error state, radar loader |
 | `models/` | `GameRecord`, players, sightings, `GameConfig` (mode names and wire values) |
 | `features/` | One folder per screen: onboarding, home, game_create, map_editor, join_game, lobby, **match**, results, zombie, tutorial, tasks (minigames) |
@@ -172,7 +195,7 @@ restricted and task zones, as PostGIS geography), `player_locations`,
 - `tools/bot_players.py CODE --bots 4 [--no-chase]` fills a lobby with fake
   players that walk around, do tasks and (without `--no-chase`) chase. This
   is how the game is tested on one laptop.
-- `tools/make_sounds.py` synthesises the sound effects.
+- `tools/make_sounds.py` synthesises the sound effects and the setup music.
 
 ---
 
@@ -202,3 +225,9 @@ restricted and task zones, as PostGIS geography), `player_locations`,
   hiders easy to find; minigames make tasks varied and engaging.
 - **"How is it tested?"** 37 automated tests (`flutter test`) plus full matches
   on an emulator against bot players.
+- **"Where are the sounds from?"** We generate them ourselves with a Python
+  script (`tools/make_sounds.py`), so there are no licensing issues. They play
+  on the media channel and don't interrupt the player's music or podcast.
+- **"I can't hear anything."** Turn up media volume (not ringer) and check the
+  speaker icon on Home. Menus are mostly quiet; the setup music plays on the
+  create, join and lobby screens.
