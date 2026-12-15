@@ -43,6 +43,8 @@ dependencies:
   mobile_scanner: ^7.4.2
   wakelock_plus: ^1.8.0
   share_plus: ^13.3.1
+  audioplayers: ^6.8.1
+  shared_preferences: ^2.5.6
 
 dev_dependencies:
   flutter_test:
@@ -98,6 +100,7 @@ flutter:
   # see https://flutter.dev/to/font-from-package
   assets:
     - assets/brand/logo.png
+    - assets/sounds/
 
   fonts:
     - family: Bricolage
